@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SentinelWall — ไฟร์วอลล์ Rust & แผนที่จับร่องรอย</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --panel2: #161f30;
+    --border: #243047;
+    --text: #e5edf7;
+    --muted: #8b9bb4;
+    --blue: #3b82f6;
+    --cyan: #06b6d4;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --purple: #a855f7;
+    --orange: #f97316;
+    --canvas-bg: radial-gradient(circle at center, #11192a 0%, #090d14 100%);
+    --pill-bg: rgba(15,23,42,0.94);
+    --pill-text: #e5edf7;
+    --zone-title: #94a3b8;
+  }
+  [data-theme="light"] {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --panel2: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --canvas-bg: radial-gradient(circle at center, #ffffff 0%, #e2e8f0 100%);
+    --pill-bg: rgba(255,255,255,0.96);
+    --pill-text: #0f172a;
+    --zone-title: #334155;
+  }
+  [data-theme="light"] .legend,
+  [data-theme="light"] .inspector {
+    background: rgba(255,255,255,0.95);
+    box-shadow: 0 4px 16px rgba(15,23,42,0.08);
+  }
+  [data-theme="light"] .vault-box b { color: #7e22ce; }
+  [data-theme="light"] button.active-allow { color: #047857; }
+  [data-theme="light"] button.active-guard { color: #b45309; }
+  [data-theme="light"] button.active-block,
+  [data-theme="light"] button.kill { color: #b91c1c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'Sarabun', system-ui, -apple-system, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.3px;
+  }
+  .brand .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 10px var(--green);
+  }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .badge {
+    font-size: 11.5px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .badge.ok { color: var(--green); border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.08); }
+  .badge.warn { color: var(--amber); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); }
+  .badge.danger { color: var(--red); border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.1); }
+  .controls {
+    display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap;
+  }
+  .controls label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .controls input[type="number"] {
+    width: 62px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; font-size: 12px;
+  }
+  .admin-banner {
+    background: rgba(245, 158, 11, 0.14);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fcd34d;
+    padding: 6px 16px;
+    font-size: 12.5px;
+    display: none;
+  }
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 330px 1fr 360px;
+    min-height: 0;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--border);
+  }
+  .col:last-child { border-right: none; }
+  .col-header {
+    padding: 10px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .search-box {
+    padding: 8px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 6px;
+  }
+  .search-box input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  .app-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    transition: border-color 0.15s;
+  }
+  .app-card:hover { border-color: #3b4f73; }
+  .app-card.blocked { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.06); }
+  .app-card.guard { border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.06); }
+  .app-top {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  .app-name {
+    font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .app-meta {
+    font-size: 11px; color: var(--muted); margin-top: 3px;
+    display: flex; justify-content: space-between; gap: 6px;
+  }
+  .app-path {
+    font-size: 10.5px; color: #64748b; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .btn-row {
+    display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap;
+  }
+  button {
+    border: 1px solid var(--border);
+    background: var(--panel2);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.18); }
+  button.active-allow { background: rgba(16,185,129,0.22); border-color: var(--green); color: #6ee7b7; }
+  button.active-guard { background: rgba(245,158,11,0.22); border-color: var(--amber); color: #fcd34d; }
+  button.active-block { background: rgba(239,68,68,0.24); border-color: var(--red); color: #fca5a5; }
+  button.kill { color: #fca5a5; border-color: rgba(239,68,68,0.4); margin-left: auto; }
+  .tabs { display: flex; gap: 6px; }
+  .tab-btn { padding: 4px 10px; font-size: 12px; }
+  .tab-btn.active { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .center-body {
+    flex: 1; position: relative; min-height: 0; overflow: hidden;
+  }
+  canvas#mapCanvas {
+    width: 100%; height: 100%; display: block;
+    background: var(--canvas-bg);
+  }
+  .legend {
+    position: absolute; bottom: 10px; left: 10px;
+    background: rgba(17,24,39,0.9); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 11px;
+    display: flex; gap: 10px; flex-wrap: wrap; pointer-events: none;
+  }
+  .leg-item { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .leg-dot { width: 9px; height: 9px; border-radius: 50%; }
+  .inspector {
+    position: absolute; top: 10px; right: 10px; width: 300px;
+    background: rgba(17,24,39,0.96); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; font-size: 12px; display: none;
+  }
+  .inspector h4 { font-size: 13px; margin-bottom: 6px; word-break: break-all; }
+  .inspector pre {
+    font-size: 11px; color: var(--muted); white-space: pre-wrap; word-break: break-all;
+    max-height: 160px; overflow-y: auto; margin-top: 6px;
+  }
+  .table-view {
+    display: none; height: 100%; overflow-y: auto; padding: 8px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td {
+    text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border);
+    word-break: break-all;
+  }
+  th { color: var(--muted); position: sticky; top: 0; background: var(--panel); }
+  .alert-card {
+    background: var(--panel);
+    border-left: 3px solid var(--amber);
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .alert-card.critical { border-left-color: var(--red); background: rgba(239,68,68,0.08); }
+  .alert-card.high { border-left-color: var(--orange); background: rgba(249,115,22,0.08); }
+  .alert-title { font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
+  .alert-details { color: var(--muted); font-size: 11px; margin-top: 4px; word-break: break-all; }
+  .vault-box {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 8px 10px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .vault-box b { color: #d8b4fe; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" id="connDot"></span>
+    <span data-i18n="brand">SENTINELWALL // ไฟร์วอลล์ RUST &amp; แผนที่จับร่องรอย</span>
+  </div>
+  <div class="badges">
+    <span class="badge" id="bAdmin">Admin: ...</span>
+    <span class="badge" id="bWfp">WFP: ...</span>
+    <span class="badge" id="bEtwFile">ETW ไฟล์: ...</span>
+    <span class="badge" id="bEtwNet">ETW เน็ต: ...</span>
+    <span class="badge" id="bFeed" title="ฐานข้อมูลโดเมนและ IP มัลแวร์ (อัปเดตอัตโนมัติทุกวัน)">🛡️ ฐานข้อมูล: ...</span>
+    <button id="btnUpdateFeed" onclick="updateThreatFeed()" style="border-color:var(--cyan);color:#67e8f9;" data-i18n="btnUpdateFeed">🔄 อัปเดตฐานข้อมูล</button>
+    <span class="badge" id="bStats">โปรเซส: 0 | เน็ต: 0 | บล็อก: 0</span>
+  </div>
+  <div class="controls">
+    <label title="บล็อกโปรแกรมทันทีหากพยายามอ่านไฟล์รหัสผ่าน Windows / Browser">
+      <input type="checkbox" id="chkCredBlock" checked /> <span data-i18n="autoCred">บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน</span>
+    </label>
+    <label title="บล็อกโปรแกรมหากส่งข้อมูลออกพุ่งเกินเกณฑ์ (กันแอบแคปจอส่งออก)">
+      <input type="checkbox" id="chkSpikeBlock" /> <span data-i18n="autoSpike">บล็อกเมื่อส่งข้อมูลพุ่ง</span>
+    </label>
+    <label>
+      <span data-i18n="limitKb">เกณฑ์ (KB):</span> <input type="number" id="inpSpikeKb" value="150" min="1" max="50000" />
+    </label>
+    <button onclick="saveGuardSettings()" data-i18n="save">บันทึก</button>
+    <button onclick="toggleTheme()" id="btnTheme" title="สลับโหมดสว่าง / มืด" style="font-size:13px;padding:2px 8px;">☀️</button>
+    <button onclick="toggleLang()" id="btnLang" style="border-color:var(--blue);color:#93c5fd;">TH / EN</button>
+    <button onclick="shutdownEngine()" style="border-color:rgba(239,68,68,0.5);color:#fca5a5;" data-i18n="btnShutdown" title="ปิดโปรแกรม SentinelWall และคืนค่า WFP">⏻ ปิดระบบ</button>
+  </div>
+</header>
+
+<div class="admin-banner" id="adminBanner" data-i18n="adminBanner">
+  ⚠️ กำลังรันในโหมดดูข้อมูลอย่างเดียว (ไม่ใช่ Administrator) — หากต้องการเปิด <b>WFP Kernel Block</b> และ <b>ETW ดักจับไฟล์</b> กรุณาเปิดผ่าน <code>run_as_admin.bat</code>
+</div>
+
+<main>
+  <!-- LEFT: APPS & FIREWALL CONTROL -->
+  <section class="col">
+    <div class="col-header">
+      <span data-i18n="leftTitle">แอปและกฎไฟร์วอลล์</span>
+      <span id="appCount" style="color:var(--muted);font-weight:400;">0</span>
+    </div>
+    <div class="search-box" style="flex-direction:column;gap:6px;">
+      <input type="text" id="appSearch" placeholder="ค้นหาชื่อโปรเซส / ที่อยู่ไฟล์..." oninput="renderApps()" />
+      <div style="display:flex;gap:4px;flex-wrap:wrap;">
+        <button id="fAll" class="active-allow" onclick="setAppFilter('all')" data-i18n="fAll">ทั้งหมด</button>
+        <button id="fNet" onclick="setAppFilter('net')" data-i18n="fNet">ต่อเน็ต</button>
+        <button id="fGuarded" onclick="setAppFilter('guarded')" data-i18n="fGuarded">เฝ้าระวัง/บล็อก</button>
+        <button id="fRisk" onclick="setAppFilter('risk')" data-i18n="fRisk">เสี่ยง</button>
+        <button id="btnSortMode" onclick="toggleSortMode()" style="margin-left:auto;border-color:var(--cyan);color:#67e8f9;" data-i18n="sortNewest">🕒 ล่าสุดก่อน</button>
+      </div>
+    </div>
+    <div class="scroll" id="appList"></div>
+  </section>
+
+  <!-- CENTER: INTERACTIVE ACTIVITY MAP -->
+  <section class="col">
+    <div class="col-header">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabMap" onclick="switchTab('map')" data-i18n="tabMap">🗺️ แผนที่กิจกรรม</button>
+        <button class="tab-btn" id="tabFiles" onclick="switchTab('files')" data-i18n="tabFiles">📁 การเข้าถึงไฟล์</button>
+        <button class="tab-btn" id="tabNet" onclick="switchTab('net')" data-i18n="tabNet">🌐 การเชื่อมต่อเน็ต</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button id="btnMapStyle" class="active-guard" onclick="toggleMapStyle()" data-i18n="styleGrouped">มุมมอง: กลุ่มแคปซูล</button>
+        <button id="btnHideOrphans" class="active-allow" onclick="toggleHideOrphans()" data-i18n="hideOrphans">ซ่อนโหนดไม่มีเส้น</button>
+        <button onclick="resetLayout()" data-i18n="autoArrange">จัดเรียงใหม่</button>
+      </div>
+    </div>
+    <div class="center-body">
+      <canvas id="mapCanvas"></canvas>
+      <div class="legend" id="mapLegend">
+        <div class="leg-item"><span class="leg-dot" style="background:#3b82f6"></span><span data-i18n="legProc">โปรเซสปกติ</span></div>
+        <div class="leg-item"><span class="leg-dot" style="background:#f59e0b"></span><span data-i18n="legGuard">โหมดเฝ้าระวัง (Guard)</span></div>
+        <div class="leg-item"><span class="leg-dot" style="background:#ef4444"></span><span data-i18n="legBlock">ถูกบล็อก / เสี่ยงสูง</span></div>
+        <div class="leg-item"><span class="leg-dot" style="background:#a855f7"></span><span data-i18n="legCred">ไฟล์รหัสผ่าน / ความลับ</span></div>
+        <div class="leg-item"><span class="leg-dot" style="background:#f97316"></span><span data-i18n="legScreen">การแคปหน้าจอ</span></div>
+        <div class="leg-item"><span class="leg-dot" style="background:#06b6d4"></span><span data-i18n="legNet">IP / โดเมนปลายทาง</span></div>
+      </div>
+      <div class="inspector" id="nodeInspector">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h4 id="insTitle">Node</h4>
+          <button onclick="document.getElementById('nodeInspector').style.display='none'">✕</button>
+        </div>
+        <div id="insActions" class="btn-row"></div>
+        <pre id="insMeta"></pre>
+      </div>
+      <div class="table-view" id="filesView">
+        <table>
+          <thead><tr><th data-i18n="thTime">เวลา</th><th data-i18n="thProc">โปรเซส</th><th data-i18n="thOp">การกระทำ</th><th data-i18n="thPath">ที่อยู่ไฟล์</th></tr></thead>
+          <tbody id="filesBody"></tbody>
+        </table>
+      </div>
+      <div class="table-view" id="netView">
+        <table>
+          <thead><tr><th data-i18n="thProc">โปรเซส</th><th data-i18n="thProto">โปรโตคอล</th><th data-i18n="thRemote">ปลายทาง (โดเมน/IP)</th><th data-i18n="thState">สถานะ</th></tr></thead>
+          <tbody id="netBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: SECURITY ALERTS & CREDENTIAL SHIELD -->
+  <section class="col">
+    <div class="col-header">
+      <span data-i18n="rightTitle">🛡️ การแจ้งเตือนความปลอดภัยสด</span>
+      <span id="alertCount" class="badge">0</span>
+    </div>
+    <div class="scroll" id="alertList">
+      <div style="color:var(--muted);font-size:12px;padding:12px;text-align:center;" data-i18n="noAlerts">
+        ยังไม่มีการแจ้งเตือนผิดปกติ — ระบบกำลังเฝ้าระวังไฟล์รหัสผ่าน, การแคปหน้าจอ และยอดส่งออก
+      </div>
+    </div>
+    <div class="vault-box">
+      <b data-i18n="vaultTitle">ไฟล์รหัสผ่าน Windows &amp; Browser ที่กำลังป้องกัน:</b><br/>
+      SAM / SECURITY / SYSTEM Hives • Windows Credentials &amp; Vault • DPAPI Protect • Chrome/Edge <code>Login Data</code> &amp; <code>Local State</code> &amp; <code>Cookies</code> • Firefox <code>key4.db</code> / <code>logins.json</code> • SSH / AWS / Git / Discord / Telegram
+    </div>
+  </section>
+</main>
+
+<script>
+let lang = 'th';
+const I18N = {
+  th: {
+    brand: 'SENTINELWALL // ไฟร์วอลล์ RUST & แผนที่จับร่องรอย',
+    autoCred: 'บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน',
+    autoSpike: 'บล็อกเมื่อส่งข้อมูลพุ่ง',
+    limitKb: 'เกณฑ์ (KB):',
+    save: 'บันทึก',
+    leftTitle: 'แอปและกฎไฟร์วอลล์',
+    fAll: 'ทั้งหมด', fNet: 'ต่อเน็ต', fGuarded: 'เฝ้าระวัง/บล็อก', fRisk: 'เสี่ยง',
+    sortNewest: '🕒 ล่าสุดก่อน', sortRisk: '🔥 เสี่ยง/เน็ตก่อน',
+    searchPh: 'ค้นหาชื่อโปรเซส / ที่อยู่ไฟล์...',
+    tabMap: '🗺️ แผนที่กิจกรรม',
+    tabFiles: '📁 การเข้าถึงไฟล์',
+    tabNet: '🌐 การเชื่อมต่อเน็ต',
+    hideOrphans: 'ซ่อนโหนดไม่มีเส้น',
+    autoArrange: 'จัดเรียงใหม่',
+    styleGrouped: 'มุมมอง: กลุ่มแคปซูล',
+    styleForce: 'มุมมอง: ใยแมงมุม (เดิม)',
+    zoneLeft: '🔒 ไฟล์สำคัญ / การแคปจอ',
+    zoneMid: '⚙️ โปรแกรม (แยกตามความเสี่ยง)',
+    zoneRight: '🌐 โดเมน / IP ปลายทาง',
+    mapHint: 'ลากโหนด / ซูม / คลิกเพื่อดูรายละเอียด',
+    legProc: 'โปรเซสปกติ',
+    legGuard: 'โหมดเฝ้าระวัง (Guard)',
+    legBlock: 'ถูกบล็อก / เสี่ยงสูง',
+    legCred: 'ไฟล์รหัสผ่าน / ความลับ',
+    legScreen: 'การแคปหน้าจอ',
+    legNet: 'IP / โดเมนปลายทาง',
+    rightTitle: '🛡️ การแจ้งเตือนความปลอดภัยสด',
+    noAlerts: 'ยังไม่มีการแจ้งเตือนผิดปกติ — ระบบกำลังเฝ้าระวังไฟล์รหัสผ่าน, การแคปหน้าจอ และยอดส่งออก',
+    vaultTitle: 'ไฟล์รหัสผ่าน Windows & Browser ที่กำลังป้องกัน:',
+    thTime: 'เวลา', thProc: 'โปรเซส', thOp: 'การกระทำ', thPath: 'ที่อยู่ไฟล์',
+    thProto: 'โปรโตคอล', thRemote: 'ปลายทาง (โดเมน/IP)', thState: 'สถานะ',
+    btnAllow: 'อนุญาต', btnGuard: 'เฝ้าระวัง', btnBlock: 'บล็อก', btnKill: 'ปิดแอป',
+    autoBlocked: 'บล็อกอัตโนมัติแล้ว', blockApp: 'บล็อกแอปนี้', killPid: 'ปิด PID',
+    risk: 'เสี่ยง', sysPath: '(โปรเซสระบบ / ป้องกันสิทธิ์)',
+    adminYes: 'Admin: พร้อม', adminNo: 'Admin: ไม่ใช่',
+    wfpOn: 'WFP ไฟร์วอลล์: ทำงาน', wfpOff: 'WFP: สแตนด์บาย',
+    etwFileOn: 'ETW ไฟล์: ทำงาน', etwFileOff: 'ETW ไฟล์: ปิด',
+    etwNetOn: 'ETW เน็ต: ทำงาน', etwNetOff: 'ETW เน็ต: ปิด',
+    savedMsg: 'บันทึกการตั้งค่าเรียบร้อยแล้ว',
+    btnUpdateFeed: '🔄 อัปเดตฐานข้อมูล',
+    feedUpdating: '⏳ กำลังอัปเดต...',
+    btnShutdown: '⏻ ปิดระบบ',
+    confirmShutdown: 'ยืนยันการปิด SentinelWall (หยุดไฟร์วอลล์และปิดระบบเบื้องหลัง)?',
+    confirmKill: (n, p) => `ยืนยันการปิดโปรเซส ${n} (PID ${p}) ทันที?`,
+  },
+  en: {
+    brand: 'SENTINELWALL // RUST FIREWALL & ACTIVITY MAP',
+    autoCred: 'Auto-Block Credential Theft',
+    autoSpike: 'Auto-Block Upload Spike',
+    limitKb: 'Limit (KB):',
+    save: 'Save',
+    leftTitle: 'Apps & Firewall Rules',
+    fAll: 'All', fNet: 'Network', fGuarded: 'Guard/Block', fRisk: 'Risk',
+    sortNewest: '🕒 Newest', sortRisk: '🔥 Risk/Net',
+    searchPh: 'Search process name / path...',
+    tabMap: '🗺️ Activity Map',
+    tabFiles: '📁 File Access',
+    tabNet: '🌐 Network',
+    hideOrphans: 'Hide Unlinked',
+    autoArrange: 'Re-Arrange',
+    styleGrouped: 'View: Grouped',
+    styleForce: 'View: Network Web',
+    zoneLeft: '🔒 Files / Credentials / Screen',
+    zoneMid: '⚙️ Processes (Grouped by Risk)',
+    zoneRight: '🌐 Remote Domains / IPs',
+    mapHint: 'Drag nodes / Scroll zoom / Click to inspect',
+    legProc: 'Process',
+    legGuard: 'SmartGuard',
+    legBlock: 'Blocked / High Risk',
+    legCred: 'Password / Credential File',
+    legScreen: 'Screen Capture',
+    legNet: 'Remote IP / Domain',
+    rightTitle: '🛡️ Live Security Alerts',
+    noAlerts: 'No threats detected — monitoring Windows password vaults, screen capture & upload spikes.',
+    vaultTitle: 'Protected Windows Credential Vaults:',
+    thTime: 'Time', thProc: 'Process', thOp: 'Op', thPath: 'Path',
+    thProto: 'Proto', thRemote: 'Remote Target', thState: 'State',
+    btnAllow: 'Allow', btnGuard: 'Guard', btnBlock: 'Block', btnKill: 'Kill',
+    autoBlocked: 'AUTO-BLOCKED', blockApp: 'Block App', killPid: 'Kill PID',
+    risk: 'Risk', sysPath: '(System / Protected Path)',
+    adminYes: 'Admin: YES', adminNo: 'Admin: NO',
+    wfpOn: 'WFP Firewall: ACTIVE', wfpOff: 'WFP: Standby',
+    etwFileOn: 'ETW File: LIVE', etwFileOff: 'ETW File: Off',
+    etwNetOn: 'ETW Net: LIVE', etwNetOff: 'ETW Net: Off',
+    savedMsg: 'Settings saved.',
+    btnUpdateFeed: '🔄 Update DB',
+    feedUpdating: '⏳ Updating...',
+    btnShutdown: '⏻ Quit',
+    confirmShutdown: 'Shut down SentinelWall background firewall engine?',
+    confirmKill: (n, p) => `Terminate process ${n} (PID ${p}) now?`,
+  }
+};
+
+function t(key) { return I18N[lang][key] || key; }
+
+function applyLang() {
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (I18N[lang][k]) el.textContent = I18N[lang][k];
+  });
+  document.getElementById('appSearch').placeholder = t('searchPh');
+  document.getElementById('btnLang').textContent = lang === 'th' ? 'ภาษา: ไทย (EN)' : 'Lang: EN (ไทย)';
+  updateUI();
+}
+
+function toggleLang() {
+  lang = lang === 'th' ? 'en' : 'th';
+  applyLang();
+}
+
+let theme = localStorage.getItem('sentinel_theme') || 'dark';
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', theme);
+  const btn = document.getElementById('btnTheme');
+  if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+}
+function toggleTheme() {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('sentinel_theme', theme);
+  applyTheme();
+}
+applyTheme();
+
+let snapshot = null;
+let appFilter = 'all'; // 'all' | 'net' | 'guarded' | 'risk'
+let appSort = 'newest'; // 'newest' | 'risk'
+let hideOrphanNodes = true;
+let mapStyle = 'grouped'; // 'grouped' | 'force'
+let currentTab = 'map';
+
+const nodePos = new Map();
+const manualPinned = new Set();
+let camX = 0, camY = 0, camZoom = 1;
+let draggingNode = null, panning = false, lastMouse = {x:0, y:0};
+
+function toggleMapStyle() {
+  mapStyle = mapStyle === 'grouped' ? 'force' : 'grouped';
+  manualPinned.clear();
+  const btn = document.getElementById('btnMapStyle');
+  btn.textContent = mapStyle === 'grouped' ? t('styleGrouped') : t('styleForce');
+  syncGraphNodes();
+}
+
+function toggleHideOrphans() {
+  hideOrphanNodes = !hideOrphanNodes;
+  document.getElementById('btnHideOrphans').className = hideOrphanNodes ? 'active-allow' : '';
+  syncGraphNodes();
+}
+
+function resetLayout() {
+  manualPinned.clear();
+  camX = 0; camY = 0; camZoom = 1;
+  syncGraphNodes();
+}
+
+function getVisibleGraph() {
+  if (!snapshot) return { nodes: [], edges: [] };
+  const edges = snapshot.edges || [];
+  if (!hideOrphanNodes) return { nodes: snapshot.nodes || [], edges };
+  const linked = new Set();
+  for (const e of edges) { linked.add(e.source); linked.add(e.target); }
+  const nodes = (snapshot.nodes || []).filter(n =>
+    linked.has(n.id) || n.blocked || n.risk > 0 || n.node_type === 'credential' || n.node_type === 'screen_capture'
+  );
+  return { nodes, edges };
+}
+
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function formatBytes(b) {
+  if (!b) return '0 B';
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  return (b/1048576).toFixed(2) + ' MB';
+}
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { document.getElementById('connDot').style.background = '#10b981'; };
+  ws.onmessage = (ev) => { snapshot = JSON.parse(ev.data); updateUI(); };
+  ws.onclose = () => {
+    document.getElementById('connDot').style.background = '#ef4444';
+    setTimeout(connectWS, 2000);
+  };
+}
+connectWS();
+applyLang();
+
+function updateUI() {
+  if (!snapshot) return;
+  const setBadge = (id, text, cls) => {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = 'badge ' + cls;
+  };
+  setBadge('bAdmin', snapshot.is_admin ? t('adminYes') : t('adminNo'), snapshot.is_admin ? 'ok' : 'warn');
+  setBadge('bWfp', snapshot.wfp_active ? t('wfpOn') : t('wfpOff'), snapshot.wfp_active ? 'ok' : 'warn');
+  setBadge('bEtwFile', snapshot.etw_file_active ? t('etwFileOn') : t('etwFileOff'), snapshot.etw_file_active ? 'ok' : 'warn');
+  setBadge('bEtwNet', snapshot.etw_net_active ? t('etwNetOn') : t('etwNetOff'), snapshot.etw_net_active ? 'ok' : 'warn');
+  const feedCount = (snapshot.threat_domains_count || 0) + (snapshot.threat_ips_count || 0);
+  const feedTime = snapshot.threat_feed_updated ? new Date(snapshot.threat_feed_updated).toLocaleString() : '-';
+  const feedTxt = lang === 'th'
+    ? `🛡️ ฐานข้อมูลมัลแวร์: ${feedCount.toLocaleString()}`
+    : `🛡️ Threat DB: ${feedCount.toLocaleString()}`;
+  const feedEl = document.getElementById('bFeed');
+  if (feedEl) {
+    feedEl.textContent = feedTxt;
+    feedEl.className = 'badge ' + (feedCount > 0 ? 'ok' : 'warn');
+    feedEl.title = `Malware Domains: ${(snapshot.threat_domains_count||0).toLocaleString()} | C2 IPs: ${(snapshot.threat_ips_count||0).toLocaleString()} | Updated: ${feedTime}`;
+  }
+  const btnFeed = document.getElementById('btnUpdateFeed');
+  if (btnFeed) {
+    btnFeed.disabled = !!snapshot.threat_feed_updating;
+    btnFeed.textContent = snapshot.threat_feed_updating ? t('feedUpdating') : t('btnUpdateFeed');
+  }
+  const statsTxt = lang === 'th'
+    ? `โปรเซส: ${snapshot.total_processes} | เน็ต: ${snapshot.total_connections} | บล็อก: ${snapshot.blocked_apps_count}`
+    : `Procs: ${snapshot.total_processes} | Net: ${snapshot.total_connections} | Blocked: ${snapshot.blocked_apps_count}`;
+  setBadge('bStats', statsTxt, snapshot.total_alerts > 0 ? 'danger' : '');
+
+  document.getElementById('adminBanner').style.display = snapshot.is_admin ? 'none' : 'block';
+  if (document.activeElement !== document.getElementById('inpSpikeKb')) {
+    document.getElementById('chkCredBlock').checked = snapshot.auto_block_credential_theft;
+    document.getElementById('chkSpikeBlock').checked = snapshot.auto_block_upload_spike;
+    document.getElementById('inpSpikeKb').value = snapshot.upload_spike_threshold_kb;
+  }
+
+  renderApps();
+  renderAlerts();
+  if (currentTab === 'files') renderFiles();
+  if (currentTab === 'net') renderNet();
+  syncGraphNodes();
+}
+
+function setAppFilter(f) {
+  appFilter = f;
+  ['fAll','fNet','fGuarded','fRisk'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.className = '';
+  });
+  const activeId = f === 'all' ? 'fAll' : (f === 'net' ? 'fNet' : (f === 'guarded' ? 'fGuarded' : 'fRisk'));
+  const activeEl = document.getElementById(activeId);
+  if (activeEl) activeEl.className = 'active-allow';
+  renderApps();
+}
+
+function toggleSortMode() {
+  appSort = appSort === 'newest' ? 'risk' : 'newest';
+  const btn = document.getElementById('btnSortMode');
+  if (btn) btn.textContent = appSort === 'newest' ? t('sortNewest') : t('sortRisk');
+  renderApps();
+}
+
+function renderApps() {
+  if (!snapshot) return;
+  const q = document.getElementById('appSearch').value.trim().toLowerCase();
+  const list = document.getElementById('appList');
+  let filtered = snapshot.processes.filter(p => {
+    if (appFilter === 'net' && p.active_connections === 0 && p.bytes_sent_total === 0) return false;
+    if (appFilter === 'guarded' && p.policy === 'allow') return false;
+    if (appFilter === 'risk' && p.risk_score === 0 && p.alert_count === 0) return false;
+    if (!q) return true;
+    return p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q) || String(p.pid).includes(q);
+  });
+
+  if (appSort === 'newest') {
+    filtered.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+  } else {
+    filtered.sort((a, b) => (b.risk_score - a.risk_score) || (b.active_connections - a.active_connections) || (b.bytes_sent_total - a.bytes_sent_total));
+  }
+
+  document.getElementById('appCount').textContent = filtered.length;
+
+  list.innerHTML = filtered.slice(0, 100).map(p => {
+    const cls = p.policy === 'block' ? 'blocked' : (p.policy === 'smart_guard' ? 'guard' : '');
+    const safePath = p.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const startStr = p.started_at ? new Date(p.started_at).toLocaleTimeString() : '';
+    return `
+      <div class="app-card ${cls}">
+        <div class="app-top">
+          <span class="app-name" title="${p.name}">${p.name} <span style="color:var(--muted);font-weight:400;">#${p.pid}</span></span>
+          ${p.risk_score > 0 ? `<span class="badge danger">${t('risk')} ${p.risk_score}</span>` : `<span style="font-size:10px;color:#64748b;">🕒 ${startStr}</span>`}
+        </div>
+        <div class="app-meta">
+          <span>🌐 ${p.active_connections}</span>
+          <span>⬆️ ${formatBytes(p.bytes_sent_total)}</span>
+          ${p.sensitive_file_hits > 0 ? `<span style="color:#d8b4fe">🔑 ${p.sensitive_file_hits}</span>` : ''}
+        </div>
+        <div class="app-path" title="${p.path}">${p.path || t('sysPath')}</div>
+        <div class="btn-row">
+          <button class="${p.policy==='allow'?'active-allow':''}" onclick="setPolicy('${safePath}','allow')">${t('btnAllow')}</button>
+          <button class="${p.policy==='smart_guard'?'active-guard':''}" onclick="setPolicy('${safePath}','smart_guard')" title="เฝ้าระวังยอดส่งข้อมูลพุ่ง & การแคปหน้าจอ">${t('btnGuard')}</button>
+          <button class="${p.policy==='block'?'active-block':''}" onclick="setPolicy('${safePath}','block')">${t('btnBlock')}</button>
+          <button class="kill" onclick="killPid(${p.pid},'${p.name}')">${t('btnKill')}</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAlerts() {
+  if (!snapshot) return;
+  const el = document.getElementById('alertList');
+  document.getElementById('alertCount').textContent = snapshot.alerts.length;
+  if (snapshot.alerts.length === 0) {
+    el.innerHTML = `<div style="color:var(--muted);font-size:12px;padding:12px;text-align:center;">${t('noAlerts')}</div>`;
+    return;
+  }
+
+  el.innerHTML = snapshot.alerts.map(a => {
+    const safePath = a.process_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const tm = new Date(a.timestamp).toLocaleTimeString();
+    return `
+      <div class="alert-card ${a.severity}">
+        <div class="alert-title">
+          <span>${a.title}</span>
+          <span style="font-size:10px;color:var(--muted)">${tm}</span>
+        </div>
+        <div class="alert-details">${a.details}</div>
+        <div class="btn-row">
+          ${a.auto_blocked ? `<span class="badge danger">${t('autoBlocked')}</span>` : ''}
+          ${a.process_path ? `<button class="active-block" onclick="setPolicy('${safePath}','block')">${t('blockApp')}</button>` : ''}
+          ${a.pid ? `<button class="kill" onclick="killPid(${a.pid},'${a.process_name}')">${t('killPid')} ${a.pid}</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderFiles() {
+  if (!snapshot) return;
+  const body = document.getElementById('filesBody');
+  body.innerHTML = snapshot.recent_files.map(f => `
+    <tr style="${f.is_sensitive ? 'background:rgba(168,85,247,0.14);color:#e9d5ff;' : ''}">
+      <td>${new Date(f.timestamp).toLocaleTimeString()}</td>
+      <td>${f.process_name} (#${f.pid})</td>
+      <td>${f.operation}</td>
+      <td>${f.sensitivity_label ? '<b>['+f.sensitivity_label+']</b> ' : ''}${f.path}</td>
+    </tr>
+  `).join('');
+}
+
+function renderNet() {
+  if (!snapshot) return;
+  const body = document.getElementById('netBody');
+  body.innerHTML = snapshot.recent_connections.map(c => `
+    <tr style="${c.blocked ? 'background:rgba(239,68,68,0.12);color:#fca5a5;' : ''}">
+      <td>${c.process_name} (#${c.pid})</td>
+      <td>${c.protocol}</td>
+      <td>${c.remote_domain ? '<b>'+c.remote_domain+'</b> ('+c.remote_addr+':'+c.remote_port+')' : c.remote_addr+':'+c.remote_port}</td>
+      <td>${c.blocked ? 'BLOCKED' : c.state}</td>
+    </tr>
+  `).join('');
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tabMap').className = 'tab-btn ' + (tab==='map'?'active':'');
+  document.getElementById('tabFiles').className = 'tab-btn ' + (tab==='files'?'active':'');
+  document.getElementById('tabNet').className = 'tab-btn ' + (tab==='net'?'active':'');
+  canvas.style.display = tab==='map' ? 'block' : 'none';
+  document.getElementById('mapLegend').style.display = tab==='map' ? 'flex' : 'none';
+  document.getElementById('filesView').style.display = tab==='files' ? 'block' : 'none';
+  document.getElementById('netView').style.display = tab==='net' ? 'block' : 'none';
+  if (tab==='files') renderFiles();
+  if (tab==='net') renderNet();
+}
+
+async function setPolicy(process_path, policy) {
+  if (!process_path) { alert('ไม่สามารถตั้งกฎได้เนื่องจากไม่มี path ของโปรเซสนี้'); return; }
+  const res = await fetch('/api/policy', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ process_path, policy })
+  });
+  const data = await res.json();
+  if (!data.ok) alert('Error: ' + data.error);
+}
+
+async function saveGuardSettings() {
+  await fetch('/api/guard', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      auto_block_credential_theft: document.getElementById('chkCredBlock').checked,
+      auto_block_upload_spike: document.getElementById('chkSpikeBlock').checked,
+      upload_spike_threshold_kb: parseInt(document.getElementById('inpSpikeKb').value || '150', 10)
+    })
+  });
+  alert(t('savedMsg'));
+}
+
+async function killPid(pid, name) {
+  if (!confirm(t('confirmKill')(name, pid))) return;
+  const res = await fetch('/api/kill', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ pid })
+  });
+  const data = await res.json();
+  if (!data.ok) alert('Kill failed: ' + data.error);
+}
+
+async function shutdownEngine() {
+  if (!confirm(t('confirmShutdown'))) return;
+  try { await fetch('/api/shutdown', { method: 'POST' }); } catch {}
+  window.close();
+}
+
+async function updateThreatFeed() {
+  const btn = document.getElementById('btnUpdateFeed');
+  if (btn) { btn.disabled = true; btn.textContent = t('feedUpdating'); }
+  try {
+    const res = await fetch('/api/threat-feed/update', { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) {
+      alert(lang === 'th'
+        ? `อัปเดตฐานข้อมูลมัลแวร์สำเร็จ!\n• โดเมนอันตราย: ${data.domains.toLocaleString()} รายการ\n• IP มัลแวร์/C2: ${data.ips.toLocaleString()} รายการ`
+        : `Threat DB updated!\n• Malware Domains: ${data.domains.toLocaleString()}\n• Malicious C2 IPs: ${data.ips.toLocaleString()}`);
+    } else {
+      alert('Update failed: ' + data.error);
+    }
+  } catch (e) {
+    alert('Update error: ' + e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('btnUpdateFeed'); }
+  }
+}
+
+function syncGraphNodes() {
+  if (!snapshot) return;
+  const { nodes, edges } = getVisibleGraph();
+  const w = canvas.width / devicePixelRatio;
+  const h = canvas.height / devicePixelRatio;
+
+  const leftNodes = [];
+  const midNodes = [];
+  const rightNodes = [];
+
+  for (const n of nodes) {
+    if (n.node_type === 'file' || n.node_type === 'credential' || n.node_type === 'screen_capture') {
+      leftNodes.push(n);
+    } else if (n.node_type === 'remote') {
+      rightNodes.push(n);
+    } else {
+      midNodes.push(n);
+    }
+  }
+
+  // Sort middle processes: Blocked/High Risk -> SmartGuard -> Normal (alphabetical)
+  const rank = (n) => {
+    if (n.blocked || n.risk >= 50) return 0;
+    if (n.meta && n.meta.policy === 'smart_guard') return 1;
+    return 2;
+  };
+  midNodes.sort((a, b) => rank(a) - rank(b) || b.risk - a.risk || a.label.localeCompare(b.label));
+
+  // Place middle column cleanly first
+  const placeColumn = (arr, colX) => {
+    const topPad = 62;
+    const usableH = Math.max(260, h - 125);
+    const step = arr.length > 1 ? Math.min(62, usableH / arr.length) : 0;
+    const startY = topPad + Math.max(0, (usableH - step * (arr.length - 1)) / 2);
+    arr.forEach((n, idx) => {
+      const tx = colX;
+      const ty = startY + idx * step;
+      if (!nodePos.has(n.id)) {
+        nodePos.set(n.id, { x: tx, y: ty, tx, ty });
+      } else {
+        const p = nodePos.get(n.id);
+        p.tx = tx;
+        p.ty = ty;
+      }
+    });
+  };
+
+  placeColumn(midNodes, w * 0.48);
+
+  // Order left and right columns by the average Y of their connected middle process to minimize line crossings!
+  const avgConnectedY = (nodeId) => {
+    let sum = 0, cnt = 0;
+    for (const e of edges) {
+      const other = e.source === nodeId ? e.target : (e.target === nodeId ? e.source : null);
+      if (other && nodePos.has(other)) {
+        sum += nodePos.get(other).ty;
+        cnt++;
+      }
+    }
+    return cnt > 0 ? sum / cnt : h * 0.5;
+  };
+
+  leftNodes.sort((a, b) => avgConnectedY(a.id) - avgConnectedY(b.id) || a.label.localeCompare(b.label));
+  rightNodes.sort((a, b) => avgConnectedY(a.id) - avgConnectedY(b.id) || a.label.localeCompare(b.label));
+
+  placeColumn(leftNodes, w * 0.16);
+  placeColumn(rightNodes, w * 0.82);
+
+  const alive = new Set(nodes.map(n => n.id));
+  for (const k of nodePos.keys()) {
+    if (!alive.has(k)) {
+      nodePos.delete(k);
+      manualPinned.delete(k);
+    }
+  }
+}
+
+function nodeColor(n) {
+  if (n.node_type === 'credential') return '#a855f7';
+  if (n.node_type === 'screen_capture') return '#f97316';
+  if (n.node_type === 'remote') return n.blocked ? '#ef4444' : '#06b6d4';
+  if (n.node_type === 'file') return '#64748b';
+  if (n.blocked || n.risk >= 50) return '#ef4444';
+  if (n.meta && n.meta.policy === 'smart_guard') return '#f59e0b';
+  return '#3b82f6';
+}
+
+function stepPhysics() {
+  if (!snapshot || currentTab !== 'map') return;
+  const { nodes, edges } = getVisibleGraph();
+  const w = canvas.width / devicePixelRatio;
+  const h = canvas.height / devicePixelRatio;
+
+  if (mapStyle === 'grouped') {
+    for (const n of nodes) {
+      if ((draggingNode && draggingNode.id === n.id) || manualPinned.has(n.id)) continue;
+      const p = nodePos.get(n.id);
+      if (!p) continue;
+      p.x += (p.tx - p.x) * 0.16;
+      p.y += (p.ty - p.y) * 0.16;
+    }
+    return;
+  }
+
+  // Force-directed classic web style
+  for (const n of nodes) {
+    const p = nodePos.get(n.id);
+    if (p && (p.vx === undefined || p.vy === undefined)) { p.vx = 0; p.vy = 0; }
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    const p1 = nodePos.get(nodes[i].id);
+    if (!p1) continue;
+    for (let j = i + 1; j < nodes.length; j++) {
+      const p2 = nodePos.get(nodes[j].id);
+      if (!p2) continue;
+      let dx = p1.x - p2.x, dy = p1.y - p2.y;
+      let dist = Math.hypot(dx, dy) || 1;
+      if (dist < 145) {
+        let f = (145 - dist) * 0.035;
+        let fx = (dx / dist) * f, fy = (dy / dist) * f;
+        p1.vx += fx; p1.vy += fy;
+        p2.vx -= fx; p2.vy -= fy;
+      }
+    }
+    let targetX = w * 0.5;
+    if (nodes[i].node_type === 'file' || nodes[i].node_type === 'credential' || nodes[i].node_type === 'screen_capture') targetX = w * 0.22;
+    if (nodes[i].node_type === 'remote') targetX = w * 0.78;
+    p1.vx += (targetX - p1.x) * 0.004;
+    p1.vy += (h * 0.5 - p1.y) * 0.003;
+  }
+  for (const e of edges) {
+    const a = nodePos.get(e.source), b = nodePos.get(e.target);
+    if (!a || !b) continue;
+    let dx = b.x - a.x, dy = b.y - a.y;
+    let dist = Math.hypot(dx, dy) || 1;
+    let f = (dist - 150) * 0.006;
+    a.vx += (dx / dist) * f; a.vy += (dy / dist) * f;
+    b.vx -= (dx / dist) * f; b.vy -= (dy / dist) * f;
+  }
+  for (const n of nodes) {
+    if ((draggingNode && draggingNode.id === n.id) || manualPinned.has(n.id)) continue;
+    const p = nodePos.get(n.id);
+    if (!p) continue;
+    p.vx *= 0.85; p.vy *= 0.85;
+    p.x += p.vx; p.y += p.vy;
+  }
+}
+
+function drawMap() {
+  requestAnimationFrame(drawMap);
+  if (currentTab !== 'map') return;
+  stepPhysics();
+
+  const w = canvas.width / devicePixelRatio;
+  const h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+  if (!snapshot) return;
+
+  const { nodes, edges } = getVisibleGraph();
+
+  ctx.save();
+  ctx.translate(camX, camY);
+  ctx.scale(camZoom, camZoom);
+
+  if (mapStyle === 'grouped') {
+    const zones = [
+      { x: w * 0.02, width: w * 0.28, title: t('zoneLeft'), color: 'rgba(168,85,247,0.06)', border: 'rgba(168,85,247,0.22)' },
+      { x: w * 0.33, width: w * 0.30, title: t('zoneMid'),  color: 'rgba(59,130,246,0.05)', border: 'rgba(59,130,246,0.20)' },
+      { x: w * 0.66, width: w * 0.32, title: t('zoneRight'),color: 'rgba(6,182,212,0.05)',  border: 'rgba(6,182,212,0.20)' },
+    ];
+    const cs = getComputedStyle(document.documentElement);
+    const zoneTitleCol = cs.getPropertyValue('--zone-title').trim() || '#94a3b8';
+    for (const z of zones) {
+      ctx.fillStyle = z.color;
+      ctx.strokeStyle = z.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(z.x, 12, z.width, h - 62, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '600 12px Segoe UI, sans-serif';
+      ctx.fillStyle = zoneTitleCol;
+      ctx.textAlign = 'center';
+      ctx.fillText(z.title, z.x + z.width / 2, 32);
+    }
+  }
+
+  for (const e of edges) {
+    const a = nodePos.get(e.source), b = nodePos.get(e.target);
+    if (!a || !b) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    if (mapStyle === 'grouped') {
+      const midX = (a.x + b.x) / 2;
+      ctx.bezierCurveTo(midX, a.y, midX, b.y, b.x, b.y);
+    } else {
+      ctx.lineTo(b.x, b.y);
+    }
+    if (e.edge_type === 'credential_read') {
+      ctx.strokeStyle = 'rgba(168,85,247,0.88)';
+      ctx.lineWidth = 2.2;
+    } else if (e.edge_type === 'screen_capture') {
+      ctx.strokeStyle = 'rgba(249,115,22,0.92)';
+      ctx.lineWidth = 2.4;
+    } else if (e.blocked) {
+      ctx.strokeStyle = 'rgba(239,68,68,0.75)';
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.6;
+    } else {
+      ctx.strokeStyle = 'rgba(100,116,139,0.45)';
+      ctx.lineWidth = 1.3;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const cs2 = getComputedStyle(document.documentElement);
+  const pillBgCol = cs2.getPropertyValue('--pill-bg').trim() || 'rgba(15,23,42,0.94)';
+  const pillTextCol = cs2.getPropertyValue('--pill-text').trim() || '#e5edf7';
+
+  for (const n of nodes) {
+    const p = nodePos.get(n.id);
+    if (!p) continue;
+    const col = nodeColor(n);
+    const lbl = n.label.length > 26 ? n.label.slice(0, 24) + '…' : n.label;
+
+    if (mapStyle === 'grouped') {
+      ctx.font = '600 11.5px Segoe UI, sans-serif';
+      const textW = ctx.measureText(lbl).width;
+      const pillW = Math.max(96, textW + 28);
+      const pillH = 26;
+
+      ctx.fillStyle = pillBgCol;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (n.blocked || n.risk >= 50 || n.node_type === 'credential') ? 2 : 1.3;
+      ctx.beginPath();
+      ctx.roundRect(p.x - pillW / 2, p.y - pillH / 2, pillW, pillH, 13);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(p.x - pillW / 2 + 12, p.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      ctx.fillStyle = pillTextCol;
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, p.x - pillW / 2 + 21, p.y + 4);
+    } else {
+      const r = n.node_type === 'process' ? 12 : (n.node_type === 'credential' || n.node_type === 'screen_capture' ? 11 : 8);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme === 'light' ? '#ffffff' : '#0b0f17';
+      ctx.stroke();
+
+      ctx.font = '11px Segoe UI, sans-serif';
+      ctx.fillStyle = pillTextCol;
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, p.x, p.y + r + 13);
+    }
+  }
+
+  ctx.restore();
+}
+requestAnimationFrame(drawMap);
+
+function screenToWorld(x, y) {
+  return { x: (x - camX) / camZoom, y: (y - camY) / camZoom };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  if (!snapshot) return;
+  const { nodes } = getVisibleGraph();
+  const rect = canvas.getBoundingClientRect();
+  const pt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+  lastMouse = { x: e.clientX, y: e.clientY };
+
+  for (const n of nodes) {
+    const p = nodePos.get(n.id);
+    if (p && Math.abs(p.x - pt.x) < 75 && Math.abs(p.y - pt.y) < 16) {
+      draggingNode = n;
+      manualPinned.add(n.id);
+      showInspector(n);
+      return;
+    }
+  }
+  panning = true;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (draggingNode) {
+    const rect = canvas.getBoundingClientRect();
+    const pt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const p = nodePos.get(draggingNode.id);
+    if (p) { p.x = pt.x; p.y = pt.y; }
+  } else if (panning) {
+    camX += e.clientX - lastMouse.x;
+    camY += e.clientY - lastMouse.y;
+    lastMouse = { x: e.clientX, y: e.clientY };
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  draggingNode = null;
+  panning = false;
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  camZoom = Math.min(3, Math.max(0.35, camZoom * factor));
+});
+
+function showInspector(n) {
+  const box = document.getElementById('nodeInspector');
+  box.style.display = 'block';
+  document.getElementById('insTitle').textContent = `[${n.node_type.toUpperCase()}] ${n.label}`;
+  document.getElementById('insMeta').textContent = JSON.stringify(n.meta, null, 2);
+  const act = document.getElementById('insActions');
+  if (n.node_type === 'process' && n.meta && n.meta.path) {
+    const safePath = n.meta.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    act.innerHTML = `
+      <button class="active-allow" onclick="setPolicy('${safePath}','allow')">${t('btnAllow')}</button>
+      <button class="active-guard" onclick="setPolicy('${safePath}','smart_guard')">${t('btnGuard')}</button>
+      <button class="active-block" onclick="setPolicy('${safePath}','block')">${t('btnBlock')}</button>
+      <button class="kill" onclick="killPid(${n.meta.pid},'${n.label}')">${t('btnKill')}</button>
+    `;
+  } else {
+    act.innerHTML = '';
+  }
+}
+</script>
+</body>
+</html>

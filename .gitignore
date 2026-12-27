@@ -1,0 +1,8 @@
+/target/
+/dist/
+sentinel_rules.json
+threat_feeds.json
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
