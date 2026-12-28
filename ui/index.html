@@ -373,8 +373,9 @@
         <button class="tab-btn" id="tabFiles" onclick="switchTab('files')" data-i18n="tabFiles">📁 การเข้าถึงไฟล์</button>
         <button class="tab-btn" id="tabNet" onclick="switchTab('net')" data-i18n="tabNet">🌐 การเชื่อมต่อเน็ต</button>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
+      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
         <button id="btnMapStyle" class="active-guard" onclick="toggleMapStyle()" data-i18n="styleGrouped">มุมมอง: กลุ่มแคปซูล</button>
+        <button id="btnOnlySensFiles" class="active-allow" onclick="toggleOnlySensitiveFiles()" data-i18n="onlySensFiles">เฉพาะไฟล์สำคัญ</button>
         <button id="btnHideOrphans" class="active-allow" onclick="toggleHideOrphans()" data-i18n="hideOrphans">ซ่อนโหนดไม่มีเส้น</button>
         <button onclick="resetLayout()" data-i18n="autoArrange">จัดเรียงใหม่</button>
       </div>
@@ -457,6 +458,7 @@ const I18N = {
     tabFiles: '📁 การเข้าถึงไฟล์',
     tabNet: '🌐 การเชื่อมต่อเน็ต',
     hideOrphans: 'ซ่อนโหนดไม่มีเส้น',
+    onlySensFiles: 'เฉพาะไฟล์สำคัญ',
     autoArrange: 'จัดเรียงใหม่',
     styleGrouped: 'มุมมอง: กลุ่มแคปซูล',
     styleForce: 'มุมมอง: ใยแมงมุม (เดิม)',
@@ -465,8 +467,8 @@ const I18N = {
     zoneRight: '🌐 โดเมน / IP ปลายทาง',
     mapHint: 'ลากโหนด / ซูม / คลิกเพื่อดูรายละเอียด',
     legProc: 'โปรเซสปกติ',
-    legGuard: 'โหมดเฝ้าระวัง (Guard)',
-    legBlock: 'ถูกบล็อก / เสี่ยงสูง',
+    legGuard: 'เฝ้าระวัง / เสี่ยง',
+    legBlock: '⛔ ถูกบล็อกออกเน็ต',
     legCred: 'ไฟล์รหัสผ่าน / ความลับ',
     legScreen: 'การแคปหน้าจอ',
     legNet: 'IP / โดเมนปลายทาง',
@@ -503,6 +505,7 @@ const I18N = {
     tabFiles: '📁 File Access',
     tabNet: '🌐 Network',
     hideOrphans: 'Hide Unlinked',
+    onlySensFiles: 'Sensitive Files Only',
     autoArrange: 'Re-Arrange',
     styleGrouped: 'View: Grouped',
     styleForce: 'View: Network Web',
@@ -510,9 +513,9 @@ const I18N = {
     zoneMid: '⚙️ Processes (Grouped by Risk)',
     zoneRight: '🌐 Remote Domains / IPs',
     mapHint: 'Drag nodes / Scroll zoom / Click to inspect',
-    legProc: 'Process',
-    legGuard: 'SmartGuard',
-    legBlock: 'Blocked / High Risk',
+    legProc: 'Normal Process',
+    legGuard: 'Guarded / Risk',
+    legBlock: '⛔ Blocked (No Net)',
     legCred: 'Password / Credential File',
     legScreen: 'Screen Capture',
     legNet: 'Remote IP / Domain',
@@ -571,6 +574,7 @@ let snapshot = null;
 let appFilter = 'all'; // 'all' | 'net' | 'guarded' | 'risk'
 let appSort = 'newest'; // 'newest' | 'risk'
 let hideOrphanNodes = true;
+let onlySensitiveFiles = true;
 let mapStyle = 'grouped'; // 'grouped' | 'force'
 let currentTab = 'map';
 
@@ -584,6 +588,12 @@ function toggleMapStyle() {
   manualPinned.clear();
   const btn = document.getElementById('btnMapStyle');
   btn.textContent = mapStyle === 'grouped' ? t('styleGrouped') : t('styleForce');
+  syncGraphNodes();
+}
+
+function toggleOnlySensitiveFiles() {
+  onlySensitiveFiles = !onlySensitiveFiles;
+  document.getElementById('btnOnlySensFiles').className = onlySensitiveFiles ? 'active-allow' : '';
   syncGraphNodes();
 }
 
@@ -601,14 +611,22 @@ function resetLayout() {
 
 function getVisibleGraph() {
   if (!snapshot) return { nodes: [], edges: [] };
-  const edges = snapshot.edges || [];
-  if (!hideOrphanNodes) return { nodes: snapshot.nodes || [], edges };
+  let rawNodes = snapshot.nodes || [];
+  let rawEdges = snapshot.edges || [];
+
+  if (onlySensitiveFiles) {
+    const hiddenFileIds = new Set(rawNodes.filter(n => n.node_type === 'file').map(n => n.id));
+    rawNodes = rawNodes.filter(n => !hiddenFileIds.has(n.id));
+    rawEdges = rawEdges.filter(e => !hiddenFileIds.has(e.source) && !hiddenFileIds.has(e.target));
+  }
+
+  if (!hideOrphanNodes) return { nodes: rawNodes, edges: rawEdges };
   const linked = new Set();
-  for (const e of edges) { linked.add(e.source); linked.add(e.target); }
-  const nodes = (snapshot.nodes || []).filter(n =>
+  for (const e of rawEdges) { linked.add(e.source); linked.add(e.target); }
+  const nodes = rawNodes.filter(n =>
     linked.has(n.id) || n.blocked || n.risk > 0 || n.node_type === 'credential' || n.node_type === 'screen_capture'
   );
-  return { nodes, edges };
+  return { nodes, edges: rawEdges };
 }
 
 const canvas = document.getElementById('mapCanvas');
@@ -986,8 +1004,9 @@ function nodeColor(n) {
   if (n.node_type === 'screen_capture') return '#f97316';
   if (n.node_type === 'remote') return n.blocked ? '#ef4444' : '#06b6d4';
   if (n.node_type === 'file') return '#64748b';
-  if (n.blocked || n.risk >= 50) return '#ef4444';
-  if (n.meta && n.meta.policy === 'smart_guard') return '#f59e0b';
+  // Red ONLY when actually blocked from internet; Amber when SmartGuard or Risk (not blocked yet)
+  if (n.blocked) return '#ef4444';
+  if (n.risk >= 30 || (n.meta && n.meta.policy === 'smart_guard')) return '#f59e0b';
   return '#3b82f6';
 }
 
@@ -1129,7 +1148,8 @@ function drawMap() {
     const p = nodePos.get(n.id);
     if (!p) continue;
     const col = nodeColor(n);
-    const lbl = n.label.length > 26 ? n.label.slice(0, 24) + '…' : n.label;
+    const rawLbl = (n.node_type === 'process' && n.blocked) ? ('⛔ ' + n.label) : n.label;
+    const lbl = rawLbl.length > 26 ? rawLbl.slice(0, 24) + '…' : rawLbl;
 
     if (mapStyle === 'grouped') {
       ctx.font = '600 11.5px Segoe UI, sans-serif';

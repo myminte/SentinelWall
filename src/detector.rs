@@ -65,14 +65,34 @@ pub fn inspect_file_event(state: &Arc<AppState>, pid: u32, path: &str, operation
         return;
     }
 
-    // 2. Track user-folder & image file activity (useful for Activity Map & screenshot staging detection)
+    // 2. Track user-folder & image file activity (filter out Windows shortcut/Zone.Identifier/shell noise)
     let lower_path = path.to_lowercase();
-    let is_user_doc = lower_path.contains("\\users\\")
+    if lower_path.contains(":zone.identifier")
+        || lower_path.ends_with(".lnk")
+        || lower_path.ends_with("\\desktop.ini")
+        || lower_path.ends_with("\\thumbs.db")
+        || lower_path.ends_with("\\%1")
+    {
+        return;
+    }
+
+    let shell_noise_procs = [
+        "explorer.exe",
+        "runtimebroker.exe",
+        "shellexperiencehost.exe",
+        "startmenuexperiencehost.exe",
+        "dsatray.exe",
+    ];
+    let is_shell_proc = shell_noise_procs.contains(&lower_proc.as_str());
+
+    let is_user_doc = !is_shell_proc
+        && lower_path.contains("\\users\\")
         && (lower_path.contains("\\documents\\")
             || lower_path.contains("\\desktop\\")
             || lower_path.contains("\\downloads\\")
             || lower_path.contains("\\pictures\\"));
-    let is_temp_image = lower_path.contains("\\temp\\")
+    let is_temp_image = !is_shell_proc
+        && lower_path.contains("\\temp\\")
         && (lower_path.ends_with(".png")
             || lower_path.ends_with(".jpg")
             || lower_path.ends_with(".jpeg")
