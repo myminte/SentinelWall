@@ -2,12 +2,13 @@ use crate::models::{GuardSettingsRequest, KillProcessRequest, PolicyUpdateReques
 use crate::state::AppState;
 use crate::wfp::kill_process_by_pid;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -26,6 +27,7 @@ pub fn create_router(state: Arc<AppState>, shutdown: Arc<Notify>) -> Router {
         .route("/", get(serve_index))
         .route("/favicon.ico", get(serve_favicon))
         .route("/api/snapshot", get(get_snapshot))
+        .route("/api/preview-image", get(preview_image))
         .route("/api/policy", post(update_policy))
         .route("/api/guard", post(update_guard))
         .route("/api/kill", post(kill_process))
@@ -45,6 +47,47 @@ async fn serve_favicon() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "image/x-icon")],
         FAVICON_ICO,
     )
+}
+
+#[derive(Deserialize)]
+struct PreviewQuery {
+    path: String,
+}
+
+async fn preview_image(
+    State(ctx): State<WebContext>,
+    Query(q): Query<PreviewQuery>,
+) -> impl IntoResponse {
+    let lower = q.path.to_lowercase();
+    let content_type = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".bmp") {
+        "image/bmp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        return (StatusCode::BAD_REQUEST, [(header::CONTENT_TYPE, "text/plain")], Vec::new());
+    };
+
+    // Security: only serve image paths actually recorded by SentinelWall's ETW monitor
+    let allowed = {
+        let files = ctx.state.recent_files.read().unwrap();
+        files.iter().any(|f| f.path.eq_ignore_ascii_case(&q.path))
+    };
+    if !allowed {
+        return (StatusCode::FORBIDDEN, [(header::CONTENT_TYPE, "text/plain")], Vec::new());
+    }
+
+    match std::fs::read(&q.path) {
+        Ok(bytes) if bytes.len() <= 15 * 1024 * 1024 => {
+            (StatusCode::OK, [(header::CONTENT_TYPE, content_type)], bytes)
+        }
+        _ => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/plain")], Vec::new()),
+    }
 }
 
 async fn get_snapshot(State(ctx): State<WebContext>) -> impl IntoResponse {

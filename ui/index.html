@@ -223,6 +223,57 @@
     font-size: 11px; color: var(--muted); white-space: pre-wrap; word-break: break-all;
     max-height: 160px; overflow-y: auto; margin-top: 6px;
   }
+  .img-preview-box {
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    background: var(--bg);
+    text-align: center;
+  }
+  .img-preview-box img {
+    max-width: 100%;
+    max-height: 180px;
+    border-radius: 4px;
+    cursor: zoom-in;
+    object-fit: contain;
+    background: repeating-conic-gradient(#1e293b 0% 25%, #0f172a 0% 50%) 50% / 14px 14px;
+  }
+  .hover-preview {
+    position: fixed;
+    z-index: 999;
+    pointer-events: none;
+    background: rgba(17,24,39,0.97);
+    border: 1px solid var(--purple);
+    border-radius: 8px;
+    padding: 8px;
+    max-width: 260px;
+    display: none;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  [data-theme="light"] .hover-preview {
+    background: rgba(255,255,255,0.98);
+    box-shadow: 0 8px 24px rgba(15,23,42,0.18);
+  }
+  .hover-preview img {
+    max-width: 240px;
+    max-height: 160px;
+    display: block;
+    margin: 4px auto 0;
+    border-radius: 4px;
+    object-fit: contain;
+    background: repeating-conic-gradient(#334155 0% 25%, #1e293b 0% 50%) 50% / 12px 12px;
+  }
+  .img-modal {
+    position: fixed; inset: 0; z-index: 2000;
+    background: rgba(0,0,0,0.82);
+    display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    padding: 20px;
+  }
+  .img-modal img {
+    max-width: 90vw; max-height: 82vh; border-radius: 8px; border: 1px solid var(--border);
+    background: repeating-conic-gradient(#334155 0% 25%, #1e293b 0% 50%) 50% / 16px 16px;
+  }
   .table-view {
     display: none; height: 100%; overflow-y: auto; padding: 8px;
   }
@@ -344,7 +395,17 @@
           <button onclick="document.getElementById('nodeInspector').style.display='none'">✕</button>
         </div>
         <div id="insActions" class="btn-row"></div>
+        <div id="insPreview"></div>
         <pre id="insMeta"></pre>
+      </div>
+      <div class="hover-preview" id="hoverPreview">
+        <div id="hoverPreviewTitle" style="font-size:11px;color:var(--muted);word-break:break-all;"></div>
+        <img id="hoverPreviewImg" alt="" />
+        <div id="hoverPreviewErr" style="font-size:11px;color:var(--amber);display:none;margin-top:4px;">ไฟล์ชั่วคราวนี้ถูกลบออกจากเครื่องไปแล้ว</div>
+      </div>
+      <div class="img-modal" id="imgModal" onclick="this.style.display='none'">
+        <img id="imgModalPic" alt="" />
+        <div id="imgModalPath" style="font-size:12px;color:#e5edf7;"></div>
       </div>
       <div class="table-view" id="filesView">
         <table>
@@ -723,17 +784,37 @@ function renderAlerts() {
   }).join('');
 }
 
+function isImagePath(p) {
+  if (!p) return false;
+  const l = p.toLowerCase();
+  return l.endsWith('.png') || l.endsWith('.jpg') || l.endsWith('.jpeg') || l.endsWith('.bmp') || l.endsWith('.gif') || l.endsWith('.webp');
+}
+
+function previewUrl(p) {
+  return '/api/preview-image?path=' + encodeURIComponent(p) + '&_t=' + Math.floor(Date.now() / 5000);
+}
+
+function openImageModal(p) {
+  document.getElementById('imgModalPic').src = previewUrl(p);
+  document.getElementById('imgModalPath').textContent = p;
+  document.getElementById('imgModal').style.display = 'flex';
+}
+
 function renderFiles() {
   if (!snapshot) return;
   const body = document.getElementById('filesBody');
-  body.innerHTML = snapshot.recent_files.map(f => `
-    <tr style="${f.is_sensitive ? 'background:rgba(168,85,247,0.14);color:#e9d5ff;' : ''}">
-      <td>${new Date(f.timestamp).toLocaleTimeString()}</td>
-      <td>${f.process_name} (#${f.pid})</td>
-      <td>${f.operation}</td>
-      <td>${f.sensitivity_label ? '<b>['+f.sensitivity_label+']</b> ' : ''}${f.path}</td>
-    </tr>
-  `).join('');
+  body.innerHTML = snapshot.recent_files.map(f => {
+    const safeP = f.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const btn = isImagePath(f.path) ? ` <button onclick="openImageModal('${safeP}')">🖼️ ดูรูป</button>` : '';
+    return `
+      <tr style="${f.is_sensitive ? 'background:rgba(168,85,247,0.14);color:#e9d5ff;' : ''}">
+        <td>${new Date(f.timestamp).toLocaleTimeString()}</td>
+        <td>${f.process_name} (#${f.pid})</td>
+        <td>${f.operation}</td>
+        <td>${f.sensitivity_label ? '<b>['+f.sensitivity_label+']</b> ' : ''}${f.path}${btn}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function renderNet() {
@@ -1116,6 +1197,7 @@ canvas.addEventListener('mousedown', (e) => {
   panning = true;
 });
 
+let lastHoveredImgPath = null;
 window.addEventListener('mousemove', (e) => {
   if (draggingNode) {
     const rect = canvas.getBoundingClientRect();
@@ -1126,6 +1208,45 @@ window.addEventListener('mousemove', (e) => {
     camX += e.clientX - lastMouse.x;
     camY += e.clientY - lastMouse.y;
     lastMouse = { x: e.clientX, y: e.clientY };
+  } else if (snapshot && currentTab === 'map') {
+    // Hover preview for image file nodes!
+    const rect = canvas.getBoundingClientRect();
+    const hp = document.getElementById('hoverPreview');
+    if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+      const pt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      const { nodes } = getVisibleGraph();
+      let foundImg = null;
+      for (const n of nodes) {
+        if (n.meta && isImagePath(n.meta.path)) {
+          const p = nodePos.get(n.id);
+          if (p && Math.abs(p.x - pt.x) < 80 && Math.abs(p.y - pt.y) < 18) {
+            foundImg = n.meta.path;
+            break;
+          }
+        }
+      }
+      if (foundImg) {
+        hp.style.display = 'block';
+        hp.style.left = Math.min(window.innerWidth - 275, e.clientX + 16) + 'px';
+        hp.style.top = Math.min(window.innerHeight - 210, e.clientY + 16) + 'px';
+        if (lastHoveredImgPath !== foundImg) {
+          lastHoveredImgPath = foundImg;
+          document.getElementById('hoverPreviewTitle').textContent = foundImg.split('\\').pop();
+          const imgEl = document.getElementById('hoverPreviewImg');
+          const errEl = document.getElementById('hoverPreviewErr');
+          imgEl.style.display = 'block';
+          errEl.style.display = 'none';
+          imgEl.onerror = () => { imgEl.style.display = 'none'; errEl.style.display = 'block'; };
+          imgEl.src = previewUrl(foundImg);
+        }
+      } else {
+        hp.style.display = 'none';
+        lastHoveredImgPath = null;
+      }
+    } else {
+      hp.style.display = 'none';
+      lastHoveredImgPath = null;
+    }
   }
 });
 
@@ -1145,6 +1266,19 @@ function showInspector(n) {
   box.style.display = 'block';
   document.getElementById('insTitle').textContent = `[${n.node_type.toUpperCase()}] ${n.label}`;
   document.getElementById('insMeta').textContent = JSON.stringify(n.meta, null, 2);
+  const prevBox = document.getElementById('insPreview');
+  if (n.meta && isImagePath(n.meta.path)) {
+    const safeP = n.meta.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    prevBox.innerHTML = `
+      <div class="img-preview-box">
+        <img src="${previewUrl(n.meta.path)}" onclick="openImageModal('${safeP}')"
+             onerror="this.parentElement.innerHTML='<span style=color:var(--amber);font-size:11px>ไฟล์ชั่วคราวนี้ถูกลบออกจากดิสก์ไปแล้ว</span>'" />
+        <div style="margin-top:4px;font-size:10.5px;color:var(--muted);">คลิกที่รูปเพื่อขยายเต็มจอ</div>
+      </div>
+    `;
+  } else {
+    prevBox.innerHTML = '';
+  }
   const act = document.getElementById('insActions');
   if (n.node_type === 'process' && n.meta && n.meta.path) {
     const safePath = n.meta.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");

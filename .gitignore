@@ -1,5 +1,6 @@
 /target/
 /dist/
+assets/sentinelwall_v2.ico
 sentinel_rules.json
 threat_feeds.json
 *.log
