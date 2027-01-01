@@ -358,18 +358,19 @@
   </div>
   <div class="controls">
     <label title="บล็อกโปรแกรมทันทีหากพยายามอ่านไฟล์รหัสผ่าน Windows / Browser">
-      <input type="checkbox" id="chkCredBlock" checked /> <span data-i18n="autoCred">บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน</span>
+      <input type="checkbox" id="chkCredBlock" checked onchange="saveGuardSettings(true)" /> <span data-i18n="autoCred">บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน</span>
     </label>
     <label title="บล็อกแอปใหม่ที่ไม่รู้จัก (นอกโฟลเดอร์ Windows/Program Files) ตั้งแต่ไบต์แรก 0 B ก่อนจะส่งอะไรออก">
-      <input type="checkbox" id="chkZeroTrust" /> <span data-i18n="zeroTrust">🔒 ล็อกแอปใหม่ (Zero-Trust)</span>
+      <input type="checkbox" id="chkZeroTrust" onchange="saveGuardSettings(true)" /> <span data-i18n="zeroTrust">🔒 ล็อกแอปใหม่ (Zero-Trust)</span>
     </label>
     <label title="บล็อกโปรแกรมหากส่งข้อมูลออกพุ่งเกินเกณฑ์ (กันแอบแคปจอส่งออก)">
-      <input type="checkbox" id="chkSpikeBlock" /> <span data-i18n="autoSpike">บล็อกเมื่อส่งข้อมูลพุ่ง</span>
+      <input type="checkbox" id="chkSpikeBlock" onchange="saveGuardSettings(true)" /> <span data-i18n="autoSpike">บล็อกเมื่อส่งข้อมูลพุ่ง</span>
     </label>
     <label>
-      <span data-i18n="limitKb">เกณฑ์ (KB):</span> <input type="number" id="inpSpikeKb" value="150" min="1" max="50000" />
+      <span data-i18n="limitKb">เกณฑ์ (KB):</span> <input type="number" id="inpSpikeKb" value="150" min="1" max="50000" oninput="guardDirty=true" />
     </label>
-    <button onclick="saveGuardSettings()" data-i18n="save">บันทึก</button>
+    <button onclick="saveGuardSettings(false)" data-i18n="save">บันทึก</button>
+    <span id="guardSavedBadge" style="font-size:11px;color:var(--green);display:none;">✓ บันทึกแล้ว</span>
     <button onclick="toggleTheme()" id="btnTheme" title="สลับโหมดสว่าง / มืด" style="font-size:13px;padding:2px 8px;">☀️</button>
     <button onclick="toggleLang()" id="btnLang" style="border-color:var(--blue);color:#93c5fd;">TH / EN</button>
     <button onclick="shutdownEngine()" style="border-color:rgba(239,68,68,0.5);color:#fca5a5;" data-i18n="btnShutdown" title="ปิดโปรแกรม SentinelWall และคืนค่า WFP">⏻ ปิดระบบ</button>
@@ -665,6 +666,8 @@ function toggleTheme() {
 applyTheme();
 
 let snapshot = null;
+let guardDirty = false;
+let guardSyncedOnce = false;
 let appFilter = 'all'; // 'all' | 'net' | 'guarded' | 'risk'
 let appSort = 'newest'; // 'newest' | 'risk'
 let hideOrphanNodes = true;
@@ -788,11 +791,12 @@ function updateUI() {
   setBadge('bStats', statsTxt, snapshot.total_alerts > 0 ? 'danger' : '');
 
   document.getElementById('adminBanner').style.display = snapshot.is_admin ? 'none' : 'block';
-  if (document.activeElement !== document.getElementById('inpSpikeKb')) {
+  if (!guardSyncedOnce && !guardDirty) {
     document.getElementById('chkCredBlock').checked = snapshot.auto_block_credential_theft;
     document.getElementById('chkZeroTrust').checked = !!snapshot.zero_trust_new_apps;
     document.getElementById('chkSpikeBlock').checked = snapshot.auto_block_upload_spike;
     document.getElementById('inpSpikeKb').value = snapshot.upload_spike_threshold_kb;
+    guardSyncedOnce = true;
   }
 
   renderApps();
@@ -971,7 +975,8 @@ async function setPolicy(process_path, policy) {
   if (!data.ok) alert('Error: ' + data.error);
 }
 
-async function saveGuardSettings() {
+async function saveGuardSettings(silent) {
+  guardDirty = true;
   await fetch('/api/guard', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -982,7 +987,15 @@ async function saveGuardSettings() {
       upload_spike_threshold_kb: parseInt(document.getElementById('inpSpikeKb').value || '150', 10)
     })
   });
-  alert(t('savedMsg'));
+  guardDirty = false;
+  const b = document.getElementById('guardSavedBadge');
+  if (b) {
+    b.style.display = 'inline';
+    setTimeout(() => { b.style.display = 'none'; }, 1800);
+  }
+  if (!silent) {
+    // Also keep crisp visual feedback without blocking popup
+  }
 }
 
 async function killPid(pid, name) {
