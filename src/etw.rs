@@ -233,34 +233,78 @@ fn refresh_processes(state: &Arc<AppState>) {
         }
         let _ = CloseHandle(snap);
 
-        let mut procs = state.processes.write().unwrap();
-        // Retain alive processes
-        procs.retain(|pid, _| alive_pids.contains_key(pid));
+        let mut newly_spawned: Vec<(u32, String, String)> = Vec::new();
+        {
+            let mut procs = state.processes.write().unwrap();
+            // Retain alive processes
+            procs.retain(|pid, _| alive_pids.contains_key(pid));
 
-        for (pid, (ppid, name, path, started_at)) in alive_pids {
-            procs
-                .entry(pid)
-                .and_modify(|e| {
-                    e.last_seen = now;
-                    if e.path.is_empty() && !path.is_empty() {
-                        e.path = path.clone();
-                    }
-                })
-                .or_insert_with(|| ProcessEntry {
+            for (pid, (ppid, name, path, started_at)) in alive_pids {
+                let is_new = !procs.contains_key(&pid);
+                if is_new && !path.is_empty() {
+                    newly_spawned.push((pid, name.clone(), path.clone()));
+                }
+                procs
+                    .entry(pid)
+                    .and_modify(|e| {
+                        e.last_seen = now;
+                        if e.path.is_empty() && !path.is_empty() {
+                            e.path = path.clone();
+                        }
+                    })
+                    .or_insert_with(|| ProcessEntry {
+                        pid,
+                        parent_pid: ppid,
+                        name,
+                        path,
+                        bytes_sent_total: 0,
+                        bytes_sent_window: 0,
+                        bytes_recv_total: 0,
+                        sensitive_file_hits: 0,
+                        screen_capture_active: false,
+                        location_access_active: false,
+                        alert_count: 0,
+                        started_at,
+                        last_seen: now,
+                    });
+            }
+        }
+
+        // Zero-Trust Block-First Mode: immediately block unknown newly launched apps outside Windows/Program Files (0 bytes leaked!)
+        let zt_enabled = state.config.read().unwrap().zero_trust_new_apps;
+        if zt_enabled && !newly_spawned.is_empty() {
+            for (pid, name, path) in newly_spawned {
+                let low_name = name.to_lowercase();
+                let low_path = path.to_lowercase();
+                if crate::config::CORE_TRUSTED_PROCESSES.contains(&low_name.as_str())
+                    || state.is_trusted_app(&path)
+                    || state.get_policy(&path) != FirewallPolicy::Allow
+                {
+                    continue;
+                }
+                if low_path.starts_with("c:\\windows\\")
+                    || low_path.starts_with("c:\\program files\\")
+                    || low_path.starts_with("c:\\program files (x86)\\")
+                {
+                    continue;
+                }
+                let dedup = format!("zerotrust:{}", low_path);
+                state.record_alert(
+                    &dedup,
+                    crate::models::AlertSeverity::High,
+                    crate::models::AlertCategory::FirewallBlocked,
                     pid,
-                    parent_pid: ppid,
-                    name,
-                    path,
-                    bytes_sent_total: 0,
-                    bytes_sent_window: 0,
-                    bytes_recv_total: 0,
-                    sensitive_file_hits: 0,
-                    screen_capture_active: false,
-                    location_access_active: false,
-                    alert_count: 0,
-                    started_at,
-                    last_seen: now,
-                });
+                    name.clone(),
+                    path.clone(),
+                    "Zero-Trust Block-First".into(),
+                    format!("🔒 Zero-Trust ล็อกแอปใหม่ก่อนออกเน็ต: {}", name),
+                    format!(
+                        "แอปใหม่ '{}' ({}) ถูกบล็อกออกเน็ตไว้ก่อนตั้งแต่ไบต์แรก (0 B) กด '✅ อนุญาต' หากคุณไว้ใจแอปนี้",
+                        name, path
+                    ),
+                    true,
+                );
+            }
         }
     }
 }

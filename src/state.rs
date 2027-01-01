@@ -116,7 +116,11 @@ impl AppState {
             let mut cfg = self.config.write().unwrap();
             if policy == FirewallPolicy::Allow {
                 cfg.app_policies.remove(&norm);
+                if !cfg.trusted_apps.contains(&norm) {
+                    cfg.trusted_apps.push(norm);
+                }
             } else {
+                cfg.trusted_apps.retain(|x| x != &norm);
                 cfg.app_policies.insert(norm, policy);
             }
             cfg.save();
@@ -126,11 +130,22 @@ impl AppState {
         Ok(())
     }
 
+    pub fn is_trusted_app(&self, exe_path: &str) -> bool {
+        let norm = normalize_path(exe_path);
+        if norm.is_empty() {
+            return false;
+        }
+        self.config.read().unwrap().trusted_apps.contains(&norm)
+    }
+
     pub fn update_guard_settings(&self, req: GuardSettingsRequest) {
         let mut cfg = self.config.write().unwrap();
         cfg.auto_block_credential_theft = req.auto_block_credential_theft;
         cfg.auto_block_upload_spike = req.auto_block_upload_spike;
         cfg.upload_spike_threshold_kb = req.upload_spike_threshold_kb.max(1);
+        if let Some(zt) = req.zero_trust_new_apps {
+            cfg.zero_trust_new_apps = zt;
+        }
         cfg.save();
     }
 
@@ -562,6 +577,7 @@ impl AppState {
             etw_net_active: self.etw_net_active.load(Ordering::Relaxed),
             auto_block_credential_theft: cfg.auto_block_credential_theft,
             auto_block_upload_spike: cfg.auto_block_upload_spike,
+            zero_trust_new_apps: cfg.zero_trust_new_apps,
             upload_spike_threshold_kb: cfg.upload_spike_threshold_kb,
             total_processes: proc_summaries.len(),
             total_connections: active_conns.len(),

@@ -632,7 +632,9 @@ pub fn spawn_auto_watch(state: Arc<AppState>) {
                                 return false;
                             }
                             let low_name = p.name.to_lowercase();
-                            if CORE_TRUSTED_PROCESSES.contains(&low_name.as_str()) {
+                            if CORE_TRUSTED_PROCESSES.contains(&low_name.as_str())
+                                || state.is_trusted_app(&p.path)
+                            {
                                 return false;
                             }
                             let has_outbound = p.active_connections > 0 || p.bytes_sent_total > 0;

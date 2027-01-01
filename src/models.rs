@@ -130,6 +130,7 @@ pub struct ActivityMapSnapshot {
     pub etw_net_active: bool,
     pub auto_block_credential_theft: bool,
     pub auto_block_upload_spike: bool,
+    pub zero_trust_new_apps: bool,
     pub upload_spike_threshold_kb: u64,
     pub total_processes: usize,
     pub total_connections: usize,
@@ -162,6 +163,8 @@ pub struct PolicyUpdateRequest {
 pub struct GuardSettingsRequest {
     pub auto_block_credential_theft: bool,
     pub auto_block_upload_spike: bool,
+    #[serde(default)]
+    pub zero_trust_new_apps: Option<bool>,
     pub upload_spike_threshold_kb: u64,
 }
 

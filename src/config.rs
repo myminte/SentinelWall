@@ -19,6 +19,10 @@ pub struct PersistedConfig {
     pub ai_endpoint: String,
     #[serde(default = "default_true")]
     pub ai_auto_watch: bool,
+    #[serde(default)]
+    pub zero_trust_new_apps: bool,
+    #[serde(default)]
+    pub trusted_apps: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -46,6 +50,8 @@ impl Default for PersistedConfig {
             ai_model: default_ai_model(),
             ai_endpoint: default_ai_endpoint(),
             ai_auto_watch: true,
+            zero_trust_new_apps: false,
+            trusted_apps: Vec::new(),
         }
     }
 }
@@ -281,6 +287,17 @@ pub const CORE_TRUSTED_PROCESSES: &[&str] = &[
     "copilotapp.exe",
     "chatgpt.exe",
     "codex.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "msedgewebview2.exe",
+    "firefox.exe",
+    "brave.exe",
+    "gh.exe",
+    "git.exe",
+    "git-remote-https.exe",
+    "python.exe",
+    "uv.exe",
+    "node.exe",
 ];
 
 pub fn normalize_path(path: &str) -> String {

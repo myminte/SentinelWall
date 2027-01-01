@@ -360,6 +360,9 @@
     <label title="บล็อกโปรแกรมทันทีหากพยายามอ่านไฟล์รหัสผ่าน Windows / Browser">
       <input type="checkbox" id="chkCredBlock" checked /> <span data-i18n="autoCred">บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน</span>
     </label>
+    <label title="บล็อกแอปใหม่ที่ไม่รู้จัก (นอกโฟลเดอร์ Windows/Program Files) ตั้งแต่ไบต์แรก 0 B ก่อนจะส่งอะไรออก">
+      <input type="checkbox" id="chkZeroTrust" /> <span data-i18n="zeroTrust">🔒 ล็อกแอปใหม่ (Zero-Trust)</span>
+    </label>
     <label title="บล็อกโปรแกรมหากส่งข้อมูลออกพุ่งเกินเกณฑ์ (กันแอบแคปจอส่งออก)">
       <input type="checkbox" id="chkSpikeBlock" /> <span data-i18n="autoSpike">บล็อกเมื่อส่งข้อมูลพุ่ง</span>
     </label>
@@ -389,7 +392,8 @@
       <div style="display:flex;gap:4px;flex-wrap:wrap;">
         <button id="fAll" class="active-allow" onclick="setAppFilter('all')" data-i18n="fAll">ทั้งหมด</button>
         <button id="fNet" onclick="setAppFilter('net')" data-i18n="fNet">ต่อเน็ต</button>
-        <button id="fGuarded" onclick="setAppFilter('guarded')" data-i18n="fGuarded">เฝ้าระวัง/บล็อก</button>
+        <button id="fBlocked" onclick="setAppFilter('blocked')" data-i18n="fBlocked">⛔ บล็อกแล้ว</button>
+        <button id="fGuarded" onclick="setAppFilter('guarded')" data-i18n="fGuarded">เฝ้าระวัง</button>
         <button id="fRisk" onclick="setAppFilter('risk')" data-i18n="fRisk">เสี่ยง</button>
         <button id="btnSortMode" onclick="toggleSortMode()" style="margin-left:auto;border-color:var(--cyan);color:#67e8f9;" data-i18n="sortNewest">🕒 ล่าสุดก่อน</button>
       </div>
@@ -531,11 +535,12 @@ const I18N = {
   th: {
     brand: 'SENTINELWALL // ไฟร์วอลล์ RUST & แผนที่จับร่องรอย',
     autoCred: 'บล็อกอัตโนมัติเมื่อแอบดึงรหัสผ่าน',
+    zeroTrust: '🔒 ล็อกแอปใหม่ (Zero-Trust)',
     autoSpike: 'บล็อกเมื่อส่งข้อมูลพุ่ง',
     limitKb: 'เกณฑ์ (KB):',
     save: 'บันทึก',
     leftTitle: 'แอปและกฎไฟร์วอลล์',
-    fAll: 'ทั้งหมด', fNet: 'ต่อเน็ต', fGuarded: 'เฝ้าระวัง/บล็อก', fRisk: 'เสี่ยง',
+    fAll: 'ทั้งหมด', fNet: 'ต่อเน็ต', fBlocked: '⛔ บล็อกแล้ว', fGuarded: 'เฝ้าระวัง', fRisk: 'เสี่ยง',
     sortNewest: '🕒 ล่าสุดก่อน', sortRisk: '🔥 เสี่ยง/เน็ตก่อน',
     searchPh: 'ค้นหาชื่อโปรเซส / ที่อยู่ไฟล์...',
     tabMap: '🗺️ แผนที่กิจกรรม',
@@ -580,11 +585,12 @@ const I18N = {
   en: {
     brand: 'SENTINELWALL // RUST FIREWALL & ACTIVITY MAP',
     autoCred: 'Auto-Block Credential Theft',
+    zeroTrust: '🔒 Lock New Apps (Zero-Trust)',
     autoSpike: 'Auto-Block Upload Spike',
     limitKb: 'Limit (KB):',
     save: 'Save',
     leftTitle: 'Apps & Firewall Rules',
-    fAll: 'All', fNet: 'Network', fGuarded: 'Guard/Block', fRisk: 'Risk',
+    fAll: 'All', fNet: 'Network', fBlocked: '⛔ Blocked', fGuarded: 'Guard', fRisk: 'Risk',
     sortNewest: '🕒 Newest', sortRisk: '🔥 Risk/Net',
     searchPh: 'Search process name / path...',
     tabMap: '🗺️ Activity Map',
@@ -784,6 +790,7 @@ function updateUI() {
   document.getElementById('adminBanner').style.display = snapshot.is_admin ? 'none' : 'block';
   if (document.activeElement !== document.getElementById('inpSpikeKb')) {
     document.getElementById('chkCredBlock').checked = snapshot.auto_block_credential_theft;
+    document.getElementById('chkZeroTrust').checked = !!snapshot.zero_trust_new_apps;
     document.getElementById('chkSpikeBlock').checked = snapshot.auto_block_upload_spike;
     document.getElementById('inpSpikeKb').value = snapshot.upload_spike_threshold_kb;
   }
@@ -797,13 +804,13 @@ function updateUI() {
 
 function setAppFilter(f) {
   appFilter = f;
-  ['fAll','fNet','fGuarded','fRisk'].forEach(id => {
+  ['fAll','fNet','fBlocked','fGuarded','fRisk'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.className = '';
   });
-  const activeId = f === 'all' ? 'fAll' : (f === 'net' ? 'fNet' : (f === 'guarded' ? 'fGuarded' : 'fRisk'));
-  const activeEl = document.getElementById(activeId);
-  if (activeEl) activeEl.className = 'active-allow';
+  const idMap = { all: 'fAll', net: 'fNet', blocked: 'fBlocked', guarded: 'fGuarded', risk: 'fRisk' };
+  const activeEl = document.getElementById(idMap[f] || 'fAll');
+  if (activeEl) activeEl.className = f === 'blocked' ? 'active-block' : 'active-allow';
   renderApps();
 }
 
@@ -820,7 +827,8 @@ function renderApps() {
   const list = document.getElementById('appList');
   let filtered = snapshot.processes.filter(p => {
     if (appFilter === 'net' && p.active_connections === 0 && p.bytes_sent_total === 0) return false;
-    if (appFilter === 'guarded' && p.policy === 'allow') return false;
+    if (appFilter === 'blocked' && p.policy !== 'block') return false;
+    if (appFilter === 'guarded' && p.policy !== 'smart_guard') return false;
     if (appFilter === 'risk' && p.risk_score === 0 && p.alert_count === 0) return false;
     if (!q) return true;
     return p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q) || String(p.pid).includes(q);
@@ -883,7 +891,8 @@ function renderAlerts() {
         <div class="alert-details">${a.details}</div>
         <div class="btn-row">
           ${a.auto_blocked ? `<span class="badge danger">${t('autoBlocked')}</span>` : ''}
-          ${a.process_path ? `<button class="active-allow" onclick="setPolicy('${safePath}','allow')">✅ อนุญาต</button>` : ''}
+          ${a.process_path ? `<button class="active-allow" onclick="setPolicy('${safePath}','allow')">✅ เชื่อถือ (Allow)</button>` : ''}
+          ${a.pid ? `<button class="btn-ai" onclick="runAiProcess(${a.pid},'${a.process_name}')">🤖 AI</button>` : ''}
           ${a.process_path ? `<button class="active-block" onclick="setPolicy('${safePath}','block')">${t('blockApp')}</button>` : ''}
           ${a.pid ? `<button class="kill" onclick="killPid(${a.pid},'${a.process_name}')">${t('killPid')} ${a.pid}</button>` : ''}
         </div>
@@ -968,6 +977,7 @@ async function saveGuardSettings() {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
       auto_block_credential_theft: document.getElementById('chkCredBlock').checked,
+      zero_trust_new_apps: document.getElementById('chkZeroTrust').checked,
       auto_block_upload_spike: document.getElementById('chkSpikeBlock').checked,
       upload_spike_threshold_kb: parseInt(document.getElementById('inpSpikeKb').value || '150', 10)
     })
