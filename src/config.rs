@@ -9,6 +9,24 @@ pub struct PersistedConfig {
     pub auto_block_upload_spike: bool,
     pub upload_spike_threshold_kb: u64,
     pub app_policies: HashMap<String, FirewallPolicy>,
+    #[serde(default = "default_ai_provider")]
+    pub ai_provider: String, // "builtin" | "gemini" | "openai" | "ollama"
+    #[serde(default)]
+    pub ai_api_key: String,
+    #[serde(default = "default_ai_model")]
+    pub ai_model: String,
+    #[serde(default = "default_ai_endpoint")]
+    pub ai_endpoint: String,
+}
+
+fn default_ai_provider() -> String {
+    "builtin".into()
+}
+fn default_ai_model() -> String {
+    "gemini-2.5-flash".into()
+}
+fn default_ai_endpoint() -> String {
+    "http://127.0.0.1:11434".into()
 }
 
 impl Default for PersistedConfig {
@@ -18,6 +36,10 @@ impl Default for PersistedConfig {
             auto_block_upload_spike: false,
             upload_spike_threshold_kb: 150,
             app_policies: HashMap::new(),
+            ai_provider: default_ai_provider(),
+            ai_api_key: String::new(),
+            ai_model: default_ai_model(),
+            ai_endpoint: default_ai_endpoint(),
         }
     }
 }

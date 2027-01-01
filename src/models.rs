@@ -136,6 +136,10 @@ pub struct ActivityMapSnapshot {
     pub threat_domains_count: usize,
     pub threat_feed_updated: Option<DateTime<Utc>>,
     pub threat_feed_updating: bool,
+    pub ai_provider: String,
+    pub ai_model: String,
+    pub ai_endpoint: String,
+    pub ai_has_key: bool,
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub processes: Vec<ProcessSummary>,
@@ -160,4 +164,30 @@ pub struct GuardSettingsRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KillProcessRequest {
     pub pid: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiConfigRequest {
+    pub ai_provider: String,
+    pub ai_api_key: Option<String>,
+    pub ai_model: String,
+    pub ai_endpoint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiAnalyzeProcessRequest {
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiAnalysisResult {
+    pub target_name: String,
+    pub target_path: String,
+    pub pid: Option<u32>,
+    pub verdict: String,            // "safe" | "suspicious" | "dangerous"
+    pub confidence: u8,             // 0..100
+    pub recommended_action: String, // "allow" | "smart_guard" | "block"
+    pub summary: String,
+    pub reasons: Vec<String>,
+    pub provider_used: String,
 }

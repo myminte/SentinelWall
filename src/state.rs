@@ -1,7 +1,8 @@
 use crate::config::{normalize_path, PersistedConfig};
 use crate::models::{
-    ActivityMapSnapshot, AlertCategory, AlertSeverity, FileAccessRecord, FirewallPolicy, GraphEdge,
-    GraphNode, GuardSettingsRequest, NetworkConnectionRecord, ProcessSummary, SecurityAlert,
+    ActivityMapSnapshot, AiConfigRequest, AlertCategory, AlertSeverity, FileAccessRecord,
+    FirewallPolicy, GraphEdge, GraphNode, GuardSettingsRequest, NetworkConnectionRecord,
+    ProcessSummary, SecurityAlert,
 };
 use crate::threat_feed::ThreatFeedStore;
 use crate::wfp::{is_elevated_admin, WfpFirewall};
@@ -129,6 +130,19 @@ impl AppState {
         cfg.auto_block_credential_theft = req.auto_block_credential_theft;
         cfg.auto_block_upload_spike = req.auto_block_upload_spike;
         cfg.upload_spike_threshold_kb = req.upload_spike_threshold_kb.max(1);
+        cfg.save();
+    }
+
+    pub fn update_ai_config(&self, req: AiConfigRequest) {
+        let mut cfg = self.config.write().unwrap();
+        cfg.ai_provider = req.ai_provider;
+        cfg.ai_model = req.ai_model;
+        cfg.ai_endpoint = req.ai_endpoint;
+        if let Some(key) = req.ai_api_key {
+            if !key.trim().is_empty() {
+                cfg.ai_api_key = key.trim().to_string();
+            }
+        }
         cfg.save();
     }
 
@@ -518,6 +532,10 @@ impl AppState {
             threat_domains_count: self.threat_feed.domains_count(),
             threat_feed_updated: self.threat_feed.last_updated(),
             threat_feed_updating: self.threat_feed.is_updating(),
+            ai_provider: cfg.ai_provider.clone(),
+            ai_model: cfg.ai_model.clone(),
+            ai_endpoint: cfg.ai_endpoint.clone(),
+            ai_has_key: !cfg.ai_api_key.is_empty(),
             nodes,
             edges,
             processes: proc_summaries.into_iter().take(150).collect(),

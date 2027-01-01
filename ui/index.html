@@ -274,6 +274,36 @@
     max-width: 90vw; max-height: 82vh; border-radius: 8px; border: 1px solid var(--border);
     background: repeating-conic-gradient(#334155 0% 25%, #1e293b 0% 50%) 50% / 16px 16px;
   }
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 2100;
+    background: rgba(0,0,0,0.68);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  .modal-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: 100%; max-width: 520px;
+    padding: 16px 18px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.5);
+  }
+  .modal-card h3 { font-size: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+  .form-row { margin-bottom: 10px; font-size: 12px; }
+  .form-row label { display: block; color: var(--muted); margin-bottom: 4px; }
+  .form-row select, .form-row input {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font-size: 12.5px;
+  }
+  .verdict-pill {
+    display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px;
+  }
+  .verdict-safe { background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.45); }
+  .verdict-suspicious { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+  .verdict-dangerous { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid rgba(239,68,68,0.5); }
+  .ai-reasons { margin: 10px 0; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+  button.btn-ai { border-color: rgba(168,85,247,0.55); color: #d8b4fe; }
+  [data-theme="light"] button.btn-ai { color: #7e22ce; }
   .table-view {
     display: none; height: 100%; overflow-y: auto; padding: 8px;
   }
@@ -322,6 +352,8 @@
     <span class="badge" id="bEtwNet">ETW เน็ต: ...</span>
     <span class="badge" id="bFeed" title="ฐานข้อมูลโดเมนและ IP มัลแวร์ (อัปเดตอัตโนมัติทุกวัน)">🛡️ ฐานข้อมูล: ...</span>
     <button id="btnUpdateFeed" onclick="updateThreatFeed()" style="border-color:var(--cyan);color:#67e8f9;" data-i18n="btnUpdateFeed">🔄 อัปเดตฐานข้อมูล</button>
+    <button class="btn-ai" onclick="runAiSystemAudit()" data-i18n="btnAiAudit">🤖 AI สแกนทั้งเครื่อง</button>
+    <button class="btn-ai" onclick="openAiSettings()" data-i18n="btnAiSettings">⚙️ ตั้งค่า AI</button>
     <span class="badge" id="bStats">โปรเซส: 0 | เน็ต: 0 | บล็อก: 0</span>
   </div>
   <div class="controls">
@@ -408,6 +440,44 @@
         <img id="imgModalPic" alt="" />
         <div id="imgModalPath" style="font-size:12px;color:#e5edf7;"></div>
       </div>
+      <!-- AI Settings Modal -->
+      <div class="modal-backdrop" id="aiSettingsModal" onclick="if(event.target===this)this.style.display='none'">
+        <div class="modal-card">
+          <h3><span>🤖 ตั้งค่า AI Threat Analyst</span><button onclick="document.getElementById('aiSettingsModal').style.display='none'">✕</button></h3>
+          <div class="form-row">
+            <label>โหมด AI (Provider)</label>
+            <select id="aiProvSelect" onchange="onAiProviderChange()">
+              <option value="builtin">Built-in Behavioral AI (ฟรี / ออฟไลน์ 100% ไม่ต้องใช้ Key)</option>
+              <option value="gemini">Google Gemini API (แนะนำ — วิเคราะห์ชื่อแอปและโดเมนแม่นยำ)</option>
+              <option value="openai">OpenAI / OpenAI-Compatible API</option>
+              <option value="ollama">Local Ollama (AI รันบนเครื่องตัวเอง ฟรี/ส่วนตัว)</option>
+            </select>
+          </div>
+          <div class="form-row" id="aiModelRow">
+            <label>ชื่อโมเดล (Model)</label>
+            <input type="text" id="aiModelInput" placeholder="gemini-2.5-flash" />
+          </div>
+          <div class="form-row" id="aiKeyRow">
+            <label>API Key <span id="aiKeyHint" style="color:var(--green);"></span></label>
+            <input type="password" id="aiKeyInput" placeholder="ใส่ API Key (เว้นว่างเพื่อใช้ Key เดิม)" />
+          </div>
+          <div class="form-row" id="aiEndpointRow">
+            <label>Endpoint URL (สำหรับ Ollama / Custom API)</label>
+            <input type="text" id="aiEndpointInput" placeholder="http://127.0.0.1:11434" />
+          </div>
+          <div class="btn-row" style="justify-content:flex-end;margin-top:12px;">
+            <button onclick="document.getElementById('aiSettingsModal').style.display='none'">ยกเลิก</button>
+            <button class="active-allow" onclick="saveAiConfig()">บันทึกการตั้งค่า AI</button>
+          </div>
+        </div>
+      </div>
+      <!-- AI Analysis Result Modal -->
+      <div class="modal-backdrop" id="aiResultModal" onclick="if(event.target===this)this.style.display='none'">
+        <div class="modal-card">
+          <h3><span id="aiResTitle">🤖 ผลการวิเคราะห์โดย AI</span><button onclick="document.getElementById('aiResultModal').style.display='none'">✕</button></h3>
+          <div id="aiResBody" style="font-size:12.5px;line-height:1.55;"></div>
+        </div>
+      </div>
       <div class="table-view" id="filesView">
         <table>
           <thead><tr><th data-i18n="thTime">เวลา</th><th data-i18n="thProc">โปรเซส</th><th data-i18n="thOp">การกระทำ</th><th data-i18n="thPath">ที่อยู่ไฟล์</th></tr></thead>
@@ -486,6 +556,8 @@ const I18N = {
     etwNetOn: 'ETW เน็ต: ทำงาน', etwNetOff: 'ETW เน็ต: ปิด',
     savedMsg: 'บันทึกการตั้งค่าเรียบร้อยแล้ว',
     btnUpdateFeed: '🔄 อัปเดตฐานข้อมูล',
+    btnAiAudit: '🤖 AI สแกนทั้งเครื่อง',
+    btnAiSettings: '⚙️ ตั้งค่า AI',
     feedUpdating: '⏳ กำลังอัปเดต...',
     btnShutdown: '⏻ ปิดระบบ',
     confirmShutdown: 'ยืนยันการปิด SentinelWall (หยุดไฟร์วอลล์และปิดระบบเบื้องหลัง)?',
@@ -533,6 +605,8 @@ const I18N = {
     etwNetOn: 'ETW Net: LIVE', etwNetOff: 'ETW Net: Off',
     savedMsg: 'Settings saved.',
     btnUpdateFeed: '🔄 Update DB',
+    btnAiAudit: '🤖 AI Audit',
+    btnAiSettings: '⚙️ AI Config',
     feedUpdating: '⏳ Updating...',
     btnShutdown: '⏻ Quit',
     confirmShutdown: 'Shut down SentinelWall background firewall engine?',
@@ -766,6 +840,7 @@ function renderApps() {
           <button class="${p.policy==='allow'?'active-allow':''}" onclick="setPolicy('${safePath}','allow')">${t('btnAllow')}</button>
           <button class="${p.policy==='smart_guard'?'active-guard':''}" onclick="setPolicy('${safePath}','smart_guard')" title="เฝ้าระวังยอดส่งข้อมูลพุ่ง & การแคปหน้าจอ">${t('btnGuard')}</button>
           <button class="${p.policy==='block'?'active-block':''}" onclick="setPolicy('${safePath}','block')">${t('btnBlock')}</button>
+          <button class="btn-ai" onclick="runAiProcess(${p.pid},'${p.name}')" title="ให้ AI ช่วยวิเคราะห์ว่าแอปนี้ส่งข้อมูลปกติหรือน่าสงสัย">🤖 AI</button>
           <button class="kill" onclick="killPid(${p.pid},'${p.name}')">${t('btnKill')}</button>
         </div>
       </div>
@@ -919,6 +994,108 @@ async function updateThreatFeed() {
     alert('Update error: ' + e);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = t('btnUpdateFeed'); }
+  }
+}
+
+function onAiProviderChange() {
+  const p = document.getElementById('aiProvSelect').value;
+  document.getElementById('aiModelRow').style.display = p === 'builtin' ? 'none' : 'block';
+  document.getElementById('aiKeyRow').style.display = (p === 'gemini' || p === 'openai') ? 'block' : 'none';
+  document.getElementById('aiEndpointRow').style.display = (p === 'ollama' || p === 'openai') ? 'block' : 'none';
+  const mdl = document.getElementById('aiModelInput');
+  if (p === 'gemini' && (!mdl.value || mdl.value === 'gpt-4o-mini' || mdl.value === 'llama3.2')) mdl.value = 'gemini-2.5-flash';
+  if (p === 'openai' && (!mdl.value || mdl.value.startsWith('gemini') || mdl.value === 'llama3.2')) mdl.value = 'gpt-4o-mini';
+  if (p === 'ollama' && (!mdl.value || mdl.value.startsWith('gemini') || mdl.value.startsWith('gpt'))) mdl.value = 'llama3.2';
+}
+
+function openAiSettings() {
+  if (snapshot) {
+    document.getElementById('aiProvSelect').value = snapshot.ai_provider || 'builtin';
+    document.getElementById('aiModelInput').value = snapshot.ai_model || 'gemini-2.5-flash';
+    document.getElementById('aiEndpointInput').value = snapshot.ai_endpoint || 'http://127.0.0.1:11434';
+    document.getElementById('aiKeyInput').value = '';
+    document.getElementById('aiKeyHint').textContent = snapshot.ai_has_key ? '(บันทึก Key ไว้แล้ว)' : '';
+  }
+  onAiProviderChange();
+  document.getElementById('aiSettingsModal').style.display = 'flex';
+}
+
+async function saveAiConfig() {
+  const body = {
+    ai_provider: document.getElementById('aiProvSelect').value,
+    ai_model: document.getElementById('aiModelInput').value.trim(),
+    ai_endpoint: document.getElementById('aiEndpointInput').value.trim(),
+    ai_api_key: document.getElementById('aiKeyInput').value.trim() || null
+  };
+  await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  document.getElementById('aiSettingsModal').style.display = 'none';
+  alert('บันทึกการตั้งค่า AI เรียบร้อยแล้ว');
+}
+
+function renderAiResult(r) {
+  const vMap = {
+    safe: { cls: 'verdict-safe', txt: '🟢 ปกติ (Safe)' },
+    suspicious: { cls: 'verdict-suspicious', txt: '🟡 น่าสงสัย (Suspicious)' },
+    dangerous: { cls: 'verdict-dangerous', txt: '🔴 อันตราย (Dangerous)' }
+  };
+  const v = vMap[r.verdict] || vMap.suspicious;
+  const actLabel = r.recommended_action === 'block' ? '⛔ บล็อกออกเน็ต' : (r.recommended_action === 'smart_guard' ? '🟡 ตั้งโหมดเฝ้าระวัง (Guard)' : '🟢 อนุญาตตามปกติ');
+  const safePath = (r.target_path || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const applyBtn = r.target_path
+    ? `<button class="${r.recommended_action==='block'?'active-block':(r.recommended_action==='smart_guard'?'active-guard':'active-allow')}" onclick="setPolicy('${safePath}','${r.recommended_action}');document.getElementById('aiResultModal').style.display='none';">ใช้คำแนะนำ: ${actLabel}</button>`
+    : '';
+  const reasonsHtml = (r.reasons || []).map(x => `<li>${x}</li>`).join('');
+  document.getElementById('aiResTitle').textContent = `🤖 AI วิเคราะห์: ${r.target_name}`;
+  document.getElementById('aiResBody').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+      <span class="verdict-pill ${v.cls}">${v.txt} (${r.confidence}%)</span>
+      <span style="font-size:11px;color:var(--muted);">${r.provider_used}</span>
+    </div>
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;">
+      ${r.summary}
+    </div>
+    <div style="font-size:11.5px;font-weight:600;color:var(--muted);">หลักฐานที่ AI ตรวจสอบ:</div>
+    <ul class="ai-reasons">${reasonsHtml}</ul>
+    <div class="btn-row" style="justify-content:flex-end;margin-top:10px;">
+      ${applyBtn}
+      <button onclick="document.getElementById('aiResultModal').style.display='none'">ปิด</button>
+    </div>
+  `;
+}
+
+async function runAiProcess(pid, name) {
+  document.getElementById('aiResTitle').textContent = `🤖 กำลังให้ AI วิเคราะห์ ${name}...`;
+  document.getElementById('aiResBody').innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);">⏳ กำลังรวบรวมหลักฐานเครือข่าย ไฟล์ และพฤติกรรม...</div>';
+  document.getElementById('aiResultModal').style.display = 'flex';
+  try {
+    const res = await fetch('/api/ai/analyze-process', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ pid })
+    });
+    const data = await res.json();
+    if (data.ok) renderAiResult(data.result);
+    else document.getElementById('aiResBody').innerHTML = `<div style="color:var(--red);">Error: ${data.error}</div>`;
+  } catch (e) {
+    document.getElementById('aiResBody').innerHTML = `<div style="color:var(--red);">Error: ${e}</div>`;
+  }
+}
+
+async function runAiSystemAudit() {
+  document.getElementById('aiResTitle').textContent = '🤖 กำลังให้ AI สแกนภาพรวมทั้งเครื่อง...';
+  document.getElementById('aiResBody').innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);">⏳ กำลังตรวจสอบทุกโปรเซสที่ต่อเน็ตและการแจ้งเตือนทั้งหมด...</div>';
+  document.getElementById('aiResultModal').style.display = 'flex';
+  try {
+    const res = await fetch('/api/ai/analyze-system', { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) renderAiResult(data.result);
+    else document.getElementById('aiResBody').innerHTML = `<div style="color:var(--red);">Error: ${data.error}</div>`;
+  } catch (e) {
+    document.getElementById('aiResBody').innerHTML = `<div style="color:var(--red);">Error: ${e}</div>`;
   }
 }
 
@@ -1306,6 +1483,7 @@ function showInspector(n) {
       <button class="active-allow" onclick="setPolicy('${safePath}','allow')">${t('btnAllow')}</button>
       <button class="active-guard" onclick="setPolicy('${safePath}','smart_guard')">${t('btnGuard')}</button>
       <button class="active-block" onclick="setPolicy('${safePath}','block')">${t('btnBlock')}</button>
+      <button class="btn-ai" onclick="runAiProcess(${n.meta.pid},'${n.label}')">🤖 AI</button>
       <button class="kill" onclick="killPid(${n.meta.pid},'${n.label}')">${t('btnKill')}</button>
     `;
   } else {

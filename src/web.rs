@@ -1,4 +1,7 @@
-use crate::models::{GuardSettingsRequest, KillProcessRequest, PolicyUpdateRequest};
+use crate::models::{
+    AiAnalyzeProcessRequest, AiConfigRequest, GuardSettingsRequest, KillProcessRequest,
+    PolicyUpdateRequest,
+};
 use crate::state::AppState;
 use crate::wfp::kill_process_by_pid;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -32,6 +35,9 @@ pub fn create_router(state: Arc<AppState>, shutdown: Arc<Notify>) -> Router {
         .route("/api/guard", post(update_guard))
         .route("/api/kill", post(kill_process))
         .route("/api/threat-feed/update", post(update_threat_feed))
+        .route("/api/ai/config", post(update_ai_config))
+        .route("/api/ai/analyze-process", post(ai_analyze_process))
+        .route("/api/ai/analyze-system", post(ai_analyze_system))
         .route("/api/shutdown", post(trigger_shutdown))
         .route("/ws", get(ws_handler))
         .with_state(ctx)
@@ -146,6 +152,43 @@ async fn update_threat_feed(State(ctx): State<WebContext>) -> impl IntoResponse 
                 "domains": domains,
                 "last_updated": ctx.state.threat_feed.last_updated(),
             })),
+        ),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": e })),
+        ),
+    }
+}
+
+async fn update_ai_config(
+    State(ctx): State<WebContext>,
+    Json(req): Json<AiConfigRequest>,
+) -> impl IntoResponse {
+    ctx.state.update_ai_config(req);
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true })))
+}
+
+async fn ai_analyze_process(
+    State(ctx): State<WebContext>,
+    Json(req): Json<AiAnalyzeProcessRequest>,
+) -> impl IntoResponse {
+    match crate::ai::analyze_process(&ctx.state, req.pid).await {
+        Ok(res) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "result": res })),
+        ),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": e })),
+        ),
+    }
+}
+
+async fn ai_analyze_system(State(ctx): State<WebContext>) -> impl IntoResponse {
+    match crate::ai::analyze_system(&ctx.state).await {
+        Ok(res) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "result": res })),
         ),
         Err(e) => (
             StatusCode::BAD_REQUEST,
