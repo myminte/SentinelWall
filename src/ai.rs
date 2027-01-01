@@ -440,7 +440,7 @@ async fn call_external_ai(
                 return Err("ยังไม่ได้ใส่ Gemini API Key ในหน้าตั้งค่า AI".into());
             }
             let mdl = if model.trim().is_empty() {
-                "gemini-2.5-flash"
+                "gemini-3.5-flash-lite"
             } else {
                 model.trim()
             };
@@ -697,4 +697,135 @@ pub fn spawn_auto_watch(state: Arc<AppState>) {
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
+}
+
+/// Fetches the live list of available models from Google Gemini, OpenAI, or Local Ollama.
+pub async fn list_available_models(
+    state: &Arc<AppState>,
+    provider: &str,
+    api_key_override: Option<&str>,
+    endpoint_override: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let api_key = api_key_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg.ai_api_key.trim())
+        .to_string();
+    let endpoint = endpoint_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg.ai_endpoint.trim())
+        .to_string();
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("HTTP error: {}", e))?;
+
+    match provider {
+        "gemini" => {
+            if api_key.is_empty() {
+                return Err("กรุณาใส่ Gemini API Key ก่อนดึงรายชื่อโมเดล".into());
+            }
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models?key={}&pageSize=100",
+                api_key
+            );
+            let resp = client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| format!("เชื่อมต่อ Google API ไม่ได้: {}", e))?;
+            if !resp.status().is_success() {
+                let st = resp.status();
+                let txt = resp.text().await.unwrap_or_default();
+                return Err(format!("Google API HTTP {}: {}", st, txt));
+            }
+            let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let mut models: Vec<String> = json["models"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|m| {
+                            m["supportedGenerationMethods"]
+                                .as_array()
+                                .map(|methods| {
+                                    methods
+                                        .iter()
+                                        .any(|x| x.as_str() == Some("generateContent"))
+                                })
+                                .unwrap_or(false)
+                        })
+                        .filter_map(|m| m["name"].as_str())
+                        .map(|n| n.trim_start_matches("models/").to_string())
+                        .filter(|n| n.contains("gemini"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            models.sort();
+            models.reverse(); // Show newest models (3.x / 2.5) at the top
+            Ok(models)
+        }
+        "openai" => {
+            if api_key.is_empty() {
+                return Err("กรุณาใส่ OpenAI API Key ก่อนดึงรายชื่อโมเดล".into());
+            }
+            let base = if endpoint.is_empty() || endpoint.contains("11434") {
+                "https://api.openai.com/v1"
+            } else {
+                endpoint.trim_end_matches('/')
+            };
+            let url = format!("{}/models", base);
+            let resp = client
+                .get(&url)
+                .bearer_auth(&api_key)
+                .send()
+                .await
+                .map_err(|e| format!("เชื่อมต่อ OpenAI API ไม่ได้: {}", e))?;
+            if !resp.status().is_success() {
+                let st = resp.status();
+                let txt = resp.text().await.unwrap_or_default();
+                return Err(format!("OpenAI HTTP {}: {}", st, txt));
+            }
+            let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let mut models: Vec<String> = json["data"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|m| m["id"].as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            models.sort();
+            Ok(models)
+        }
+        "ollama" => {
+            let base = if endpoint.is_empty() {
+                "http://127.0.0.1:11434"
+            } else {
+                endpoint.trim_end_matches('/')
+            };
+            let url = format!("{}/api/tags", base);
+            let resp = client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| format!("เชื่อมต่อ Ollama ที่ {} ไม่ได้: {}", base, e))?;
+            if !resp.status().is_success() {
+                return Err(format!("Ollama HTTP {}", resp.status()));
+            }
+            let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let models: Vec<String> = json["models"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|m| m["name"].as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(models)
+        }
+        _ => Ok(vec!["builtin-behavioral-ai".into()]),
+    }
 }

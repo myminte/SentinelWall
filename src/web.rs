@@ -1,6 +1,6 @@
 use crate::models::{
-    AiAnalyzeProcessRequest, AiConfigRequest, GuardSettingsRequest, KillProcessRequest,
-    PolicyUpdateRequest,
+    AiAnalyzeProcessRequest, AiConfigRequest, AiListModelsRequest, GuardSettingsRequest,
+    KillProcessRequest, PolicyUpdateRequest,
 };
 use crate::state::AppState;
 use crate::wfp::kill_process_by_pid;
@@ -36,6 +36,7 @@ pub fn create_router(state: Arc<AppState>, shutdown: Arc<Notify>) -> Router {
         .route("/api/kill", post(kill_process))
         .route("/api/threat-feed/update", post(update_threat_feed))
         .route("/api/ai/config", post(update_ai_config))
+        .route("/api/ai/models", post(ai_list_models))
         .route("/api/ai/analyze-process", post(ai_analyze_process))
         .route("/api/ai/analyze-system", post(ai_analyze_system))
         .route("/api/shutdown", post(trigger_shutdown))
@@ -166,6 +167,29 @@ async fn update_ai_config(
 ) -> impl IntoResponse {
     ctx.state.update_ai_config(req);
     (StatusCode::OK, Json(serde_json::json!({ "ok": true })))
+}
+
+async fn ai_list_models(
+    State(ctx): State<WebContext>,
+    Json(req): Json<AiListModelsRequest>,
+) -> impl IntoResponse {
+    match crate::ai::list_available_models(
+        &ctx.state,
+        &req.ai_provider,
+        req.ai_api_key.as_deref(),
+        req.ai_endpoint.as_deref(),
+    )
+    .await
+    {
+        Ok(models) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "models": models })),
+        ),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": e })),
+        ),
+    }
 }
 
 async fn ai_analyze_process(

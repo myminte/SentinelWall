@@ -454,8 +454,13 @@
             </select>
           </div>
           <div class="form-row" id="aiModelRow">
-            <label>ชื่อโมเดล (Model)</label>
-            <input type="text" id="aiModelInput" placeholder="gemini-2.5-flash" />
+            <label style="display:flex;justify-content:space-between;align-items:center;">
+              <span>ชื่อโมเดล (Model)</span>
+              <button type="button" id="btnFetchModels" class="btn-ai" onclick="fetchAiModels()">🔄 ดึงรายชื่อโมเดลจากระบบ</button>
+            </label>
+            <select id="aiModelSelect" style="margin-bottom:6px;display:none;" onchange="if(this.value)document.getElementById('aiModelInput').value=this.value;"></select>
+            <input type="text" id="aiModelInput" placeholder="gemini-3.5-flash-lite" />
+            <div id="aiModelStatus" style="font-size:11px;color:var(--muted);margin-top:4px;"></div>
           </div>
           <div class="form-row" id="aiKeyRow">
             <label>API Key <span id="aiKeyHint" style="color:var(--green);"></span></label>
@@ -1008,16 +1013,60 @@ function onAiProviderChange() {
   document.getElementById('aiModelRow').style.display = p === 'builtin' ? 'none' : 'block';
   document.getElementById('aiKeyRow').style.display = (p === 'gemini' || p === 'openai') ? 'block' : 'none';
   document.getElementById('aiEndpointRow').style.display = (p === 'ollama' || p === 'openai') ? 'block' : 'none';
+  document.getElementById('aiModelSelect').style.display = 'none';
+  document.getElementById('aiModelStatus').textContent = '';
   const mdl = document.getElementById('aiModelInput');
-  if (p === 'gemini' && (!mdl.value || mdl.value === 'gpt-4o-mini' || mdl.value === 'llama3.2')) mdl.value = 'gemini-2.5-flash';
+  if (p === 'gemini' && (!mdl.value || mdl.value === 'gpt-4o-mini' || mdl.value === 'llama3.2')) mdl.value = 'gemini-3.5-flash-lite';
   if (p === 'openai' && (!mdl.value || mdl.value.startsWith('gemini') || mdl.value === 'llama3.2')) mdl.value = 'gpt-4o-mini';
   if (p === 'ollama' && (!mdl.value || mdl.value.startsWith('gemini') || mdl.value.startsWith('gpt'))) mdl.value = 'llama3.2';
+}
+
+async function fetchAiModels() {
+  const btn = document.getElementById('btnFetchModels');
+  const st = document.getElementById('aiModelStatus');
+  const sel = document.getElementById('aiModelSelect');
+  const prov = document.getElementById('aiProvSelect').value;
+  if (prov === 'builtin') return;
+
+  btn.disabled = true;
+  st.textContent = '⏳ กำลังดึงรายชื่อโมเดลที่ใช้งานได้...';
+  try {
+    const res = await fetch('/api/ai/models', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        ai_provider: prov,
+        ai_api_key: document.getElementById('aiKeyInput').value.trim() || null,
+        ai_endpoint: document.getElementById('aiEndpointInput').value.trim() || null
+      })
+    });
+    const data = await res.json();
+    if (data.ok && data.models && data.models.length > 0) {
+      const currentVal = document.getElementById('aiModelInput').value.trim();
+      sel.innerHTML = data.models.map(m => `<option value="${m}" ${m === currentVal ? 'selected' : ''}>${m}</option>`).join('');
+      sel.style.display = 'block';
+      if (!data.models.includes(currentVal)) {
+        document.getElementById('aiModelInput').value = data.models[0];
+        sel.value = data.models[0];
+      }
+      st.style.color = 'var(--green)';
+      st.textContent = `✅ พบ ${data.models.length} โมเดลที่ใช้งานได้ (เลือกจากรายการด้านบนได้เลย)`;
+    } else {
+      st.style.color = 'var(--amber)';
+      st.textContent = '⚠️ ' + (data.error || 'ไม่พบรายการโมเดล');
+    }
+  } catch (e) {
+    st.style.color = 'var(--red)';
+    st.textContent = '❌ ' + e;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function openAiSettings() {
   if (snapshot) {
     document.getElementById('aiProvSelect').value = snapshot.ai_provider || 'builtin';
-    document.getElementById('aiModelInput').value = snapshot.ai_model || 'gemini-2.5-flash';
+    document.getElementById('aiModelInput').value = snapshot.ai_model || 'gemini-3.5-flash-lite';
     document.getElementById('aiEndpointInput').value = snapshot.ai_endpoint || 'http://127.0.0.1:11434';
     document.getElementById('aiKeyInput').value = '';
     document.getElementById('aiKeyHint').textContent = snapshot.ai_has_key ? '(บันทึก Key ไว้แล้ว)' : '';
@@ -1025,6 +1074,9 @@ function openAiSettings() {
   }
   onAiProviderChange();
   document.getElementById('aiSettingsModal').style.display = 'flex';
+  if (snapshot && ((snapshot.ai_provider === 'gemini' || snapshot.ai_provider === 'openai') && snapshot.ai_has_key || snapshot.ai_provider === 'ollama')) {
+    fetchAiModels();
+  }
 }
 
 async function saveAiConfig() {

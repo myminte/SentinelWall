@@ -185,6 +185,13 @@ pub struct AiAnalyzeProcessRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiListModelsRequest {
+    pub ai_provider: String,
+    pub ai_api_key: Option<String>,
+    pub ai_endpoint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiAnalysisResult {
     pub target_name: String,
     pub target_path: String,

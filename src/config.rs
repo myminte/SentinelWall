@@ -28,7 +28,7 @@ fn default_ai_provider() -> String {
     "builtin".into()
 }
 fn default_ai_model() -> String {
-    "gemini-2.5-flash".into()
+    "gemini-3.5-flash-lite".into()
 }
 fn default_ai_endpoint() -> String {
     "http://127.0.0.1:11434".into()
