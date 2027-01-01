@@ -32,6 +32,7 @@ pub fn create_router(state: Arc<AppState>, shutdown: Arc<Notify>) -> Router {
         .route("/api/snapshot", get(get_snapshot))
         .route("/api/preview-image", get(preview_image))
         .route("/api/policy", post(update_policy))
+        .route("/api/pick-exe", post(pick_exe_dialog))
         .route("/api/guard", post(update_guard))
         .route("/api/kill", post(kill_process))
         .route("/api/alerts/clear", post(clear_alerts))
@@ -115,6 +116,42 @@ async fn update_policy(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "ok": false, "error": e })),
         ),
+    }
+}
+
+async fn pick_exe_dialog() -> impl IntoResponse {
+    let res = tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = 'เลือกไฟล์ .exe ที่ต้องการบล็อกล่วงหน้า (SentinelWall)'
+$dlg.Filter = 'Executable Files (*.exe)|*.exe|All Files (*.*)|*.*'
+$dlg.Multiselect = $false
+$top = New-Object System.Windows.Forms.Form
+$top.TopMost = $true
+$top.StartPosition = 'CenterScreen'
+$res = $dlg.ShowDialog($top)
+$top.Dispose()
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.FileName }
+"#;
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", script])
+            .output()
+            .map_err(|e| format!("Failed to open file dialog: {}", e))?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if path.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(path))
+        }
+    })
+    .await;
+
+    match res {
+        Ok(Ok(Some(path))) => (StatusCode::OK, Json(serde_json::json!({ "ok": true, "path": path }))),
+        Ok(Ok(None)) => (StatusCode::OK, Json(serde_json::json!({ "ok": false, "canceled": true }))),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": e }))),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
     }
 }
 

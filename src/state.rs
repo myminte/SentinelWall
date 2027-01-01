@@ -346,6 +346,41 @@ impl AppState {
             });
         }
 
+        // Also include pre-blocked / pre-guarded offline apps from sentinel_rules.json (PID 0)
+        // so users can pre-block an .exe BEFORE ever launching it and manage it in the UI!
+        let running_paths: HashSet<String> = proc_summaries
+            .iter()
+            .map(|p| normalize_path(&p.path))
+            .collect();
+        for (rule_path, policy) in &cfg.app_policies {
+            if *policy == FirewallPolicy::Allow || running_paths.contains(rule_path) {
+                continue;
+            }
+            let name = rule_path
+                .rsplit('\\')
+                .next()
+                .unwrap_or(rule_path)
+                .to_string();
+            proc_summaries.push(ProcessSummary {
+                pid: 0,
+                parent_pid: 0,
+                name,
+                path: rule_path.clone(),
+                policy: *policy,
+                bytes_sent_total: 0,
+                bytes_sent_recent: 0,
+                bytes_recv_total: 0,
+                active_connections: 0,
+                sensitive_file_hits: 0,
+                screen_capture_active: false,
+                location_access_active: false,
+                alert_count: 0,
+                risk_score: 0,
+                started_at: now,
+                last_seen: now,
+            });
+        }
+
         // Default server sort: most recently launched first so newly opened apps appear at top
         proc_summaries.sort_by(|a, b| {
             b.started_at

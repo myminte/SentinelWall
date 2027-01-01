@@ -386,7 +386,10 @@
   <section class="col">
     <div class="col-header">
       <span data-i18n="leftTitle">แอปและกฎไฟร์วอลล์</span>
-      <span id="appCount" style="color:var(--muted);font-weight:400;">0</span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="active-block" onclick="preBlockExe()" title="เลือกไฟล์ .exe เพื่อบล็อกออกเน็ตล่วงหน้าก่อนเปิดใช้งาน (0 B)" data-i18n="btnPreBlock">➕ บล็อก .exe ล่วงหน้า</button>
+        <span id="appCount" style="color:var(--muted);font-weight:400;">0</span>
+      </div>
     </div>
     <div class="search-box" style="flex-direction:column;gap:6px;">
       <input type="text" id="appSearch" placeholder="ค้นหาชื่อโปรเซส / ที่อยู่ไฟล์..." oninput="renderApps()" />
@@ -541,6 +544,7 @@ const I18N = {
     limitKb: 'เกณฑ์ (KB):',
     save: 'บันทึก',
     leftTitle: 'แอปและกฎไฟร์วอลล์',
+    btnPreBlock: '➕ บล็อก .exe ล่วงหน้า',
     fAll: 'ทั้งหมด', fNet: 'ต่อเน็ต', fBlocked: '⛔ บล็อกแล้ว', fGuarded: 'เฝ้าระวัง', fRisk: 'เสี่ยง',
     sortNewest: '🕒 ล่าสุดก่อน', sortRisk: '🔥 เสี่ยง/เน็ตก่อน',
     searchPh: 'ค้นหาชื่อโปรเซส / ที่อยู่ไฟล์...',
@@ -591,6 +595,7 @@ const I18N = {
     limitKb: 'Limit (KB):',
     save: 'Save',
     leftTitle: 'Apps & Firewall Rules',
+    btnPreBlock: '➕ Pre-Block .exe',
     fAll: 'All', fNet: 'Network', fBlocked: '⛔ Blocked', fGuarded: 'Guard', fRisk: 'Risk',
     sortNewest: '🕒 Newest', sortRisk: '🔥 Risk/Net',
     searchPh: 'Search process name / path...',
@@ -850,11 +855,13 @@ function renderApps() {
     const cls = p.policy === 'block' ? 'blocked' : (p.policy === 'smart_guard' ? 'guard' : '');
     const safePath = p.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const startStr = p.started_at ? new Date(p.started_at).toLocaleTimeString() : '';
+    const isOffline = p.pid === 0;
+    const pidLabel = isOffline ? '(ยังไม่เปิด)' : `#${p.pid}`;
     return `
       <div class="app-card ${cls}">
         <div class="app-top">
-          <span class="app-name" title="${p.name}">${p.name} <span style="color:var(--muted);font-weight:400;">#${p.pid}</span></span>
-          ${p.risk_score > 0 ? `<span class="badge danger">${t('risk')} ${p.risk_score}</span>` : `<span style="font-size:10px;color:#64748b;">🕒 ${startStr}</span>`}
+          <span class="app-name" title="${p.name}">${p.name} <span style="color:var(--muted);font-weight:400;">${pidLabel}</span></span>
+          ${p.risk_score > 0 ? `<span class="badge danger">${t('risk')} ${p.risk_score}</span>` : (isOffline ? `<span class="badge warn">บล็อกล่วงหน้า</span>` : `<span style="font-size:10px;color:#64748b;">🕒 ${startStr}</span>`)}
         </div>
         <div class="app-meta">
           <span>🌐 ${p.active_connections}</span>
@@ -866,8 +873,8 @@ function renderApps() {
           <button class="${p.policy==='allow'?'active-allow':''}" onclick="setPolicy('${safePath}','allow')">${t('btnAllow')}</button>
           <button class="${p.policy==='smart_guard'?'active-guard':''}" onclick="setPolicy('${safePath}','smart_guard')" title="เฝ้าระวังยอดส่งข้อมูลพุ่ง & การแคปหน้าจอ">${t('btnGuard')}</button>
           <button class="${p.policy==='block'?'active-block':''}" onclick="setPolicy('${safePath}','block')">${t('btnBlock')}</button>
-          <button class="btn-ai" onclick="runAiProcess(${p.pid},'${p.name}')" title="ให้ AI ช่วยวิเคราะห์ว่าแอปนี้ส่งข้อมูลปกติหรือน่าสงสัย">🤖 AI</button>
-          <button class="kill" onclick="killPid(${p.pid},'${p.name}')">${t('btnKill')}</button>
+          ${!isOffline ? `<button class="btn-ai" onclick="runAiProcess(${p.pid},'${p.name}')" title="ให้ AI ช่วยวิเคราะห์ว่าแอปนี้ส่งข้อมูลปกติหรือน่าสงสัย">🤖 AI</button>` : ''}
+          ${!isOffline ? `<button class="kill" onclick="killPid(${p.pid},'${p.name}')">${t('btnKill')}</button>` : ''}
         </div>
       </div>
     `;
@@ -973,6 +980,20 @@ async function setPolicy(process_path, policy) {
   });
   const data = await res.json();
   if (!data.ok) alert('Error: ' + data.error);
+}
+
+async function preBlockExe() {
+  try {
+    const res = await fetch('/api/pick-exe', { method: 'POST' });
+    const data = await res.json();
+    if (data.ok && data.path) {
+      await setPolicy(data.path, 'block');
+      setAppFilter('blocked');
+      alert(`✅ บล็อกล่วงหน้าสำเร็จ (0 B)!\n${data.path}\n\nตอนนี้คุณสามารถเปิดโปรแกรมนี้ได้อย่างปลอดภัย โดยมันจะส่งข้อมูลออกเน็ตไม่ได้เลยครับ`);
+    }
+  } catch (e) {
+    alert('ไม่สามารถเปิดหน้าต่างเลือกไฟล์ได้: ' + e);
+  }
 }
 
 async function saveGuardSettings(silent) {
