@@ -1,7 +1,7 @@
 ; SentinelWall Windows Installer Script (Inno Setup 6)
 
 #define MyAppName "SentinelWall"
-#define MyAppVersion "1.2.1"
+#define MyAppVersion "1.2.2"
 #define MyAppPublisher "SentinelWall Security"
 #define MyAppExeName "sentinel-firewall.exe"
 

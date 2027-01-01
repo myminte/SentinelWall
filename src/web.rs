@@ -34,6 +34,7 @@ pub fn create_router(state: Arc<AppState>, shutdown: Arc<Notify>) -> Router {
         .route("/api/policy", post(update_policy))
         .route("/api/guard", post(update_guard))
         .route("/api/kill", post(kill_process))
+        .route("/api/alerts/clear", post(clear_alerts))
         .route("/api/threat-feed/update", post(update_threat_feed))
         .route("/api/ai/config", post(update_ai_config))
         .route("/api/ai/models", post(ai_list_models))
@@ -136,6 +137,11 @@ async fn kill_process(Json(req): Json<KillProcessRequest>) -> impl IntoResponse 
             Json(serde_json::json!({ "ok": false, "error": e })),
         ),
     }
+}
+
+async fn clear_alerts(State(ctx): State<WebContext>) -> impl IntoResponse {
+    ctx.state.clear_alerts();
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true })))
 }
 
 async fn trigger_shutdown(State(ctx): State<WebContext>) -> impl IntoResponse {

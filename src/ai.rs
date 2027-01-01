@@ -451,7 +451,11 @@ async fn call_external_ai(
             );
             let body = serde_json::json!({
                 "contents": [{ "parts": [{ "text": prompt }] }],
-                "generationConfig": { "temperature": 0.2 }
+                "generationConfig": {
+                    "temperature": 0.2,
+                    "maxOutputTokens": 2048,
+                    "responseMimeType": "application/json"
+                }
             });
             let resp = client
                 .post(&url)

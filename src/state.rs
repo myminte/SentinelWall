@@ -226,6 +226,10 @@ impl AppState {
         }
     }
 
+    pub fn clear_alerts(&self) {
+        self.alerts.write().unwrap().clear();
+    }
+
     pub fn record_file_access(&self, record: FileAccessRecord) {
         if record.is_sensitive {
             let mut procs = self.processes.write().unwrap();

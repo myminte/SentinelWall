@@ -508,7 +508,10 @@
   <section class="col">
     <div class="col-header">
       <span data-i18n="rightTitle">🛡️ การแจ้งเตือนความปลอดภัยสด</span>
-      <span id="alertCount" class="badge">0</span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button onclick="clearAlerts()" style="font-size:10.5px;padding:2px 6px;" title="ล้างรายการแจ้งเตือนเก่า">🗑️ ล้าง</button>
+        <span id="alertCount" class="badge">0</span>
+      </div>
     </div>
     <div class="scroll" id="alertList">
       <div style="color:var(--muted);font-size:12px;padding:12px;text-align:center;" data-i18n="noAlerts">
@@ -880,6 +883,7 @@ function renderAlerts() {
         <div class="alert-details">${a.details}</div>
         <div class="btn-row">
           ${a.auto_blocked ? `<span class="badge danger">${t('autoBlocked')}</span>` : ''}
+          ${a.process_path ? `<button class="active-allow" onclick="setPolicy('${safePath}','allow')">✅ อนุญาต</button>` : ''}
           ${a.process_path ? `<button class="active-block" onclick="setPolicy('${safePath}','block')">${t('blockApp')}</button>` : ''}
           ${a.pid ? `<button class="kill" onclick="killPid(${a.pid},'${a.process_name}')">${t('killPid')} ${a.pid}</button>` : ''}
         </div>
@@ -986,6 +990,10 @@ async function shutdownEngine() {
   if (!confirm(t('confirmShutdown'))) return;
   try { await fetch('/api/shutdown', { method: 'POST' }); } catch {}
   window.close();
+}
+
+async function clearAlerts() {
+  await fetch('/api/alerts/clear', { method: 'POST' });
 }
 
 async function updateThreatFeed() {
