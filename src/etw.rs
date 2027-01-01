@@ -1,5 +1,5 @@
 use crate::detector::{
-    inspect_file_event, inspect_malware_connection, inspect_screen_capture, inspect_upload_bytes,
+    inspect_file_event, inspect_malware_connection, inspect_privacy_sensor, inspect_upload_bytes,
 };
 use crate::models::{FirewallPolicy, NetworkConnectionRecord};
 use crate::state::{AppState, ProcessEntry};
@@ -256,6 +256,7 @@ fn refresh_processes(state: &Arc<AppState>) {
                     bytes_recv_total: 0,
                     sensitive_file_hits: 0,
                     screen_capture_active: false,
+                    location_access_active: false,
                     alert_count: 0,
                     started_at,
                     last_seen: now,
@@ -461,14 +462,20 @@ fn refresh_tcp_connections(state: &Arc<AppState>) {
 fn check_screen_capture_registry(state: &Arc<AppState>) {
     #[cfg(windows)]
     unsafe {
-        let paths = [
-            "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureProgrammatic\\NonPackaged",
-            "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureWithoutBorder\\NonPackaged",
-            "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureProgrammatic",
-            "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureWithoutBorder",
+        let sensors = [
+            ("screen_capture", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureProgrammatic\\NonPackaged"),
+            ("screen_capture", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureWithoutBorder\\NonPackaged"),
+            ("screen_capture", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureProgrammatic"),
+            ("screen_capture", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureWithoutBorder"),
+            ("location", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location\\NonPackaged"),
+            ("location", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location"),
+            ("webcam", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam\\NonPackaged"),
+            ("webcam", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam"),
+            ("microphone", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone\\NonPackaged"),
+            ("microphone", "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"),
         ];
 
-        for sub in paths {
+        for (kind, sub) in sensors {
             let sub_w = to_wide_null(sub);
             let mut hkey = HKEY::default();
             if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(sub_w.as_ptr()), 0, KEY_READ, &mut hkey)
@@ -510,7 +517,7 @@ fn check_screen_capture_registry(state: &Arc<AppState>) {
                     let stop = read_reg_qword(child_key, "LastUsedTimeStop").unwrap_or(0);
                     let active = start > 0 && stop == 0;
                     if active {
-                        inspect_screen_capture(state, &child_name, true);
+                        inspect_privacy_sensor(state, kind, &child_name, true);
                     }
                     let _ = RegCloseKey(child_key);
                 }

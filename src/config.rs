@@ -17,8 +17,13 @@ pub struct PersistedConfig {
     pub ai_model: String,
     #[serde(default = "default_ai_endpoint")]
     pub ai_endpoint: String,
+    #[serde(default = "default_true")]
+    pub ai_auto_watch: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
 fn default_ai_provider() -> String {
     "builtin".into()
 }
@@ -40,6 +45,7 @@ impl Default for PersistedConfig {
             ai_api_key: String::new(),
             ai_model: default_ai_model(),
             ai_endpoint: default_ai_endpoint(),
+            ai_auto_watch: true,
         }
     }
 }

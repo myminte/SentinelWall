@@ -28,6 +28,7 @@ pub struct ProcessEntry {
     pub bytes_recv_total: u64,
     pub sensitive_file_hits: usize,
     pub screen_capture_active: bool,
+    pub location_access_active: bool,
     pub alert_count: usize,
     pub started_at: chrono::DateTime<Utc>,
     pub last_seen: chrono::DateTime<Utc>,
@@ -142,6 +143,9 @@ impl AppState {
             if !key.trim().is_empty() {
                 cfg.ai_api_key = key.trim().to_string();
             }
+        }
+        if let Some(aw) = req.ai_auto_watch {
+            cfg.ai_auto_watch = aw;
         }
         cfg.save();
     }
@@ -292,6 +296,9 @@ impl AppState {
             if p.screen_capture_active {
                 risk_score += 40;
             }
+            if p.location_access_active {
+                risk_score += 35;
+            }
             if p.alert_count > 0 {
                 risk_score += (p.alert_count as u32 * 25).min(50);
             }
@@ -312,6 +319,7 @@ impl AppState {
                 active_connections: active_conn,
                 sensitive_file_hits: p.sensitive_file_hits,
                 screen_capture_active: p.screen_capture_active,
+                location_access_active: p.location_access_active,
                 alert_count: p.alert_count,
                 risk_score,
                 started_at: p.started_at,
@@ -340,6 +348,7 @@ impl AppState {
                 || ps.active_connections > 0
                 || ps.sensitive_file_hits > 0
                 || ps.screen_capture_active
+                || ps.location_access_active
                 || ps.policy != FirewallPolicy::Allow
             {
                 if map_pids.len() < 40 {
@@ -388,6 +397,32 @@ impl AppState {
                         target: sc_id,
                         edge_type: "screen_capture".into(),
                         label: "CAPTURING SCREEN".into(),
+                        bytes: 0,
+                        blocked: ps.policy == FirewallPolicy::Block,
+                    });
+                }
+            }
+
+            // Location sensor node if active
+            if ps.location_access_active {
+                let loc_id = "sensor:location".to_string();
+                if node_ids.insert(loc_id.clone()) {
+                    nodes.push(GraphNode {
+                        id: loc_id.clone(),
+                        label: "📍 ตำแหน่งที่ตั้ง (Location)".into(),
+                        node_type: "screen_capture".into(),
+                        risk: 85,
+                        blocked: false,
+                        meta: serde_json::json!({ "sensor": "Windows Location / GPS" }),
+                    });
+                }
+                let ek = format!("{}->{}", pid_node, loc_id);
+                if edge_keys.insert(ek) {
+                    edges.push(GraphEdge {
+                        source: pid_node.clone(),
+                        target: loc_id,
+                        edge_type: "screen_capture".into(),
+                        label: "ACCESSING LOCATION".into(),
                         bytes: 0,
                         blocked: ps.policy == FirewallPolicy::Block,
                     });
@@ -536,6 +571,7 @@ impl AppState {
             ai_model: cfg.ai_model.clone(),
             ai_endpoint: cfg.ai_endpoint.clone(),
             ai_has_key: !cfg.ai_api_key.is_empty(),
+            ai_auto_watch: cfg.ai_auto_watch,
             nodes,
             edges,
             processes: proc_summaries.into_iter().take(150).collect(),

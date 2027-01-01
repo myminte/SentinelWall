@@ -132,6 +132,7 @@ async fn main() {
     etw::spawn_pollers(app_state.clone());
     etw::spawn_etw_collector(app_state.clone());
     app_state.threat_feed.clone().spawn_auto_updater();
+    ai::spawn_auto_watch(app_state.clone());
     tray::spawn_tray_icon(shutdown.clone());
 
     let router = web::create_router(app_state.clone(), shutdown.clone());

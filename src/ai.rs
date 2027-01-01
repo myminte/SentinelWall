@@ -1,6 +1,9 @@
-use crate::models::AiAnalysisResult;
+use crate::config::CORE_TRUSTED_PROCESSES;
+use crate::models::{AiAnalysisResult, AlertCategory, AlertSeverity, FirewallPolicy};
 use crate::state::AppState;
+use chrono::Utc;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -603,4 +606,95 @@ pub async fn analyze_system(state: &Arc<AppState>) -> Result<AiAnalysisResult, S
             Ok(fb)
         }
     }
+}
+
+/// Background AI Auto-Watch loop: automatically inspects outbound non-system / guarded / risky apps
+/// and fires alerts + Windows popups (and auto-blocks if AI verdict is "dangerous").
+pub fn spawn_auto_watch(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut last_checked: HashMap<u32, chrono::DateTime<Utc>> = HashMap::new();
+        tokio::time::sleep(Duration::from_secs(12)).await;
+
+        loop {
+            let enabled = state.config.read().unwrap().ai_auto_watch;
+            if enabled {
+                let now = Utc::now();
+                let candidates: Vec<(u32, String, String)> = {
+                    let snap = state.build_snapshot();
+                    snap.processes
+                        .into_iter()
+                        .filter(|p| {
+                            if p.pid == 0 || p.pid == 4 || p.policy == FirewallPolicy::Block {
+                                return false;
+                            }
+                            let low_name = p.name.to_lowercase();
+                            if CORE_TRUSTED_PROCESSES.contains(&low_name.as_str()) {
+                                return false;
+                            }
+                            let has_outbound = p.active_connections > 0 || p.bytes_sent_total > 0;
+                            if !has_outbound {
+                                return false;
+                            }
+                            let low_path = p.path.to_lowercase();
+                            let is_untrusted_loc = !low_path.is_empty()
+                                && !low_path.starts_with("c:\\windows\\")
+                                && !low_path.starts_with("c:\\program files\\")
+                                && !low_path.starts_with("c:\\program files (x86)\\");
+                            p.policy == FirewallPolicy::SmartGuard
+                                || p.risk_score >= 30
+                                || (is_untrusted_loc && p.bytes_sent_total >= 20 * 1024)
+                        })
+                        .map(|p| (p.pid, p.name, p.path))
+                        .take(5)
+                        .collect()
+                };
+
+                for (pid, name, path) in candidates {
+                    if let Some(prev) = last_checked.get(&pid) {
+                        if (now - *prev).num_seconds() < 300 {
+                            continue;
+                        }
+                    }
+                    last_checked.insert(pid, now);
+
+                    if let Ok(res) = analyze_process(&state, pid).await {
+                        if res.verdict == "dangerous" {
+                            let dedup = format!("ai_watch:danger:{}", pid);
+                            state.record_alert(
+                                &dedup,
+                                AlertSeverity::Critical,
+                                AlertCategory::AiThreatDetected,
+                                pid,
+                                name,
+                                path,
+                                res.provider_used.clone(),
+                                format!("🤖 AI ตรวจพบแอปอันตราย: {}", res.target_name),
+                                format!("{} ({})", res.summary, res.reasons.join(" • ")),
+                                true, // Auto-block dangerous app via WFP!
+                            );
+                        } else if res.verdict == "suspicious" {
+                            let dedup = format!("ai_watch:susp:{}", pid);
+                            state.record_alert(
+                                &dedup,
+                                AlertSeverity::High,
+                                AlertCategory::AiThreatDetected,
+                                pid,
+                                name,
+                                path,
+                                res.provider_used.clone(),
+                                format!("🤖 AI พบพฤติกรรมน่าสงสัย: {}", res.target_name),
+                                format!("{} ({})", res.summary, res.reasons.join(" • ")),
+                                false,
+                            );
+                        }
+                    }
+                }
+
+                // Prune old cache entries
+                last_checked.retain(|_, t| (now - *t).num_seconds() < 600);
+            }
+
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+    });
 }

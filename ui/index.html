@@ -465,6 +465,12 @@
             <label>Endpoint URL (สำหรับ Ollama / Custom API)</label>
             <input type="text" id="aiEndpointInput" placeholder="http://127.0.0.1:11434" />
           </div>
+          <div class="form-row">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
+              <input type="checkbox" id="chkAiAutoWatch" style="width:auto;" checked />
+              <span><b>🤖 AI จับตาดูอัตโนมัติ (AI Auto-Watch)</b> — วิเคราะห์แอปที่ส่งข้อมูลออกเบื้องหลัง + เด้งแจ้งเตือน/บล็อกอัตโนมัติถ้าอันตราย</span>
+            </label>
+          </div>
           <div class="btn-row" style="justify-content:flex-end;margin-top:12px;">
             <button onclick="document.getElementById('aiSettingsModal').style.display='none'">ยกเลิก</button>
             <button class="active-allow" onclick="saveAiConfig()">บันทึกการตั้งค่า AI</button>
@@ -1015,6 +1021,7 @@ function openAiSettings() {
     document.getElementById('aiEndpointInput').value = snapshot.ai_endpoint || 'http://127.0.0.1:11434';
     document.getElementById('aiKeyInput').value = '';
     document.getElementById('aiKeyHint').textContent = snapshot.ai_has_key ? '(บันทึก Key ไว้แล้ว)' : '';
+    document.getElementById('chkAiAutoWatch').checked = snapshot.ai_auto_watch !== false;
   }
   onAiProviderChange();
   document.getElementById('aiSettingsModal').style.display = 'flex';
@@ -1025,7 +1032,8 @@ async function saveAiConfig() {
     ai_provider: document.getElementById('aiProvSelect').value,
     ai_model: document.getElementById('aiModelInput').value.trim(),
     ai_endpoint: document.getElementById('aiEndpointInput').value.trim(),
-    ai_api_key: document.getElementById('aiKeyInput').value.trim() || null
+    ai_api_key: document.getElementById('aiKeyInput').value.trim() || null,
+    ai_auto_watch: document.getElementById('chkAiAutoWatch').checked
   };
   await fetch('/api/ai/config', {
     method: 'POST',

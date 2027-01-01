@@ -34,6 +34,8 @@ pub enum AlertCategory {
     FirewallBlocked,
     SuspiciousFileAccess,
     MalwareConnection,
+    LocationAccess,
+    AiThreatDetected,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +94,7 @@ pub struct ProcessSummary {
     pub active_connections: usize,
     pub sensitive_file_hits: usize,
     pub screen_capture_active: bool,
+    pub location_access_active: bool,
     pub alert_count: usize,
     pub risk_score: u32,
     pub started_at: DateTime<Utc>,
@@ -140,6 +143,7 @@ pub struct ActivityMapSnapshot {
     pub ai_model: String,
     pub ai_endpoint: String,
     pub ai_has_key: bool,
+    pub ai_auto_watch: bool,
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub processes: Vec<ProcessSummary>,
@@ -172,6 +176,7 @@ pub struct AiConfigRequest {
     pub ai_api_key: Option<String>,
     pub ai_model: String,
     pub ai_endpoint: String,
+    pub ai_auto_watch: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

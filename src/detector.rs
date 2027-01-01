@@ -170,8 +170,13 @@ pub fn inspect_upload_bytes(state: &Arc<AppState>, pid: u32, bytes_sent: u64, re
     }
 }
 
-/// Evaluates Windows Screen Capture / Camera / Microphone capability access.
-pub fn inspect_screen_capture(state: &Arc<AppState>, app_identifier: &str, active: bool) {
+/// Evaluates Windows Privacy sensors: Screen Capture, Location (GPS), Webcam, Microphone.
+pub fn inspect_privacy_sensor(
+    state: &Arc<AppState>,
+    sensor_kind: &str,
+    app_identifier: &str,
+    active: bool,
+) {
     let lower_app = app_identifier.to_lowercase();
     if lower_app.contains("screensketch") || lower_app.contains("svchost") {
         return;
@@ -186,7 +191,11 @@ pub fn inspect_screen_capture(state: &Arc<AppState>, app_identifier: &str, activ
             if (!p_path_hash.is_empty() && lower_app.contains(&p_path_hash))
                 || (!p_name_low.is_empty() && lower_app.contains(&p_name_low))
             {
-                p.screen_capture_active = active;
+                if sensor_kind == "location" {
+                    p.location_access_active = active;
+                } else if sensor_kind == "screen_capture" {
+                    p.screen_capture_active = active;
+                }
                 found = Some((p.pid, p.name.clone(), p.path.clone()));
                 break;
             }
@@ -197,23 +206,57 @@ pub fn inspect_screen_capture(state: &Arc<AppState>, app_identifier: &str, activ
     if active {
         let (pid, proc_name, proc_path) =
             matched.unwrap_or((0, app_identifier.to_string(), String::new()));
+        let low_proc = proc_name.to_lowercase();
+        if CORE_TRUSTED_PROCESSES.contains(&low_proc.as_str()) {
+            return;
+        }
         let policy = state.get_policy(&proc_path);
         let should_block = policy == FirewallPolicy::SmartGuard;
-        let dedup_key = format!("screencap:{}", proc_name);
+        let dedup_key = format!("sensor:{}:{}", sensor_kind, proc_name);
+
+        let (cat, title, details, target) = match sensor_kind {
+            "location" => (
+                AlertCategory::LocationAccess,
+                format!("📍 ตรวจพบการขอตำแหน่ง (Location): {}", proc_name),
+                format!(
+                    "โปรแกรม '{}' กำลังเข้าถึงตำแหน่งที่ตั้ง (Windows Location / GPS)!",
+                    proc_name
+                ),
+                "Windows Location / GPS".to_string(),
+            ),
+            "webcam" => (
+                AlertCategory::ScreenCapture,
+                format!("📷 ตรวจพบการเปิดกล้อง (Webcam): {}", proc_name),
+                format!("โปรแกรม '{}' กำลังเรียกใช้งานกล้องเว็บแคม!", proc_name),
+                "Windows Webcam".to_string(),
+            ),
+            "microphone" => (
+                AlertCategory::ScreenCapture,
+                format!("🎤 ตรวจพบการเปิดไมโครโฟน: {}", proc_name),
+                format!("โปรแกรม '{}' กำลังเรียกใช้งานไมโครโฟน!", proc_name),
+                "Windows Microphone".to_string(),
+            ),
+            _ => (
+                AlertCategory::ScreenCapture,
+                format!("ตรวจพบการแคปหน้าจอ: {}", proc_name),
+                format!(
+                    "โปรแกรม '{}' กำลังเรียกใช้ระบบแคปหน้าจอของ Windows (Screen Capture API)!",
+                    proc_name
+                ),
+                "Windows Graphics Capture".to_string(),
+            ),
+        };
 
         state.record_alert(
             &dedup_key,
             AlertSeverity::High,
-            AlertCategory::ScreenCapture,
+            cat,
             pid,
-            proc_name.clone(),
+            proc_name,
             proc_path,
-            "Windows Graphics Capture".to_string(),
-            format!("ตรวจพบการแคปหน้าจอ: {}", proc_name),
-            format!(
-                "โปรแกรม '{}' กำลังเรียกใช้ระบบแคปหน้าจอของ Windows (Screen Capture API)!",
-                proc_name
-            ),
+            target,
+            title,
+            details,
             should_block,
         );
     }
